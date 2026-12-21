@@ -1,4 +1,4 @@
-// weapons.js — Tam çalışan sürüm (yukarı dikme kapalı + yawDeg aktif + K/dokunmatik döngü)
+// weapons.js — Yukarı dikme kapalı + debug yaw döngüsü + AK şarjör loop fix + FOV bir tık geri
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -28,7 +28,7 @@ export const SLOT_NAMES = ['idle', 'shoot', 'reload', 'grip', 'walk', 'run', 'ju
 export const EXTRA_PARTS = { akm: [], glock: [] };
 
 const DEG_STEPS = [0, 90, 180, 270];
-const STORAGE_KEY = 'fps_yaw_deg_v10';
+const STORAGE_KEY = 'fps_yaw_deg_v11';
 
 function loadSavedYaw() {
   try {
@@ -56,11 +56,11 @@ export const WEAPON_CONFIG = {
     fireRate: 0.16,
     damage: 25,
     reloadTime: 1.5,
-    adsFov: 55,
-    normalFov: 75,
-    recoilPitch: 0.08,
-    recoilYaw: 0.02,
-    recoilKick: 0.14,
+    adsFov: 60,
+    normalFov: 80,
+    recoilPitch: 0.065,
+    recoilYaw: 0.018,
+    recoilKick: 0.11,
     sound: 'glock',
     position: [0.24, -0.21, -0.48],
     yawDeg: 270,
@@ -75,14 +75,14 @@ export const WEAPON_CONFIG = {
     modelFile: './akm_rig.glb',
     fallbackFiles: ['./Game/akm_rig.glb', './akm.glb'],
     magSize: 30,
-    fireRate: 0.11,
+    fireRate: 0.12,
     damage: 32,
     reloadTime: 2.05,
-    adsFov: 50,
-    normalFov: 75,
-    recoilPitch: 0.11,
-    recoilYaw: 0.03,
-    recoilKick: 0.18,
+    adsFov: 56,
+    normalFov: 80,
+    recoilPitch: 0.085,
+    recoilYaw: 0.025,
+    recoilKick: 0.14,
     sound: 'akm',
     position: [0.27, -0.23, -0.54],
     yawDeg: 270,
@@ -163,6 +163,7 @@ export class WeaponSystem {
 
     this.isReloading = false;
     this.reloadTimer = null;
+    this.reloadCooldownUntil = 0;
     this.isADS = false;
     this.lastShot = 0;
     this.debugLog = [];
@@ -201,7 +202,7 @@ export class WeaponSystem {
     const curId = this.currentId || 'glock';
     const curYaw = this.getYawDeg(curId);
     const lines = this.debugLog.slice(-3);
-    lines.push(`[K/DOKUN] ${curId} yaw=${curYaw}`);
+    lines.push(`[AÇIK / DOKUN] ${curId} yaw=${curYaw}`);
     dp.textContent = lines.join('\n');
   }
 
@@ -366,7 +367,7 @@ export class WeaponSystem {
         const action = inst.mixer.clipAction(found);
         action.enabled = true;
         action.clampWhenFinished = false;
-        action.loop = (slot === 'shoot' || slot === 'jump') ? THREE.LoopOnce : THREE.LoopRepeat;
+        action.loop = (slot === 'shoot' || slot === 'jump' || slot === 'reload') ? THREE.LoopOnce : THREE.LoopRepeat;
         inst.actions[slot] = action;
       }
     }
@@ -393,7 +394,13 @@ export class WeaponSystem {
 
     this.isReloading = false;
     this.reloadProgress = 0;
+    this.reloadCooldownUntil = 0;
     if (this.reloadTimer) { clearTimeout(this.reloadTimer); this.reloadTimer = null; }
+
+    if (this.camera && cfg.normalFov) {
+      this.camera.fov = this.isADS ? (cfg.adsFov || 60) : cfg.normalFov;
+      this.camera.updateProjectionMatrix();
+    }
 
     window.__currentWeapon = id;
     if (window.__fpsUI) {
@@ -416,13 +423,17 @@ export class WeaponSystem {
   tryShoot(now) {
     const inst = this.getCurrent();
     if (!inst || this.isReloading) return false;
+    if (now < this.reloadCooldownUntil) return false;
     if (now - this.lastShot < inst.cfg.fireRate) return false;
-    if (inst.ammo <= 0) { this.reload(); return false; }
+    if (inst.ammo <= 0) {
+      this.reload();
+      return false;
+    }
     this.lastShot = now;
     inst.ammo--;
 
-    this.recoilOffset = inst.cfg.recoilKick || 0.14;
-    this.recoilPitch = inst.cfg.recoilPitch * 2.5;
+    this.recoilOffset = inst.cfg.recoilKick || 0.12;
+    this.recoilPitch = inst.cfg.recoilPitch * 2.2;
     this.flashTimer = 0.06;
 
     if (inst.magProxy) inst.magProxy.visible = false;
@@ -448,11 +459,15 @@ export class WeaponSystem {
 
   reload() {
     const inst = this.getCurrent();
-    if (!inst || this.isReloading || inst.ammo >= inst.maxAmmo) return;
+    const now = performance.now() * 0.001;
+    if (!inst || this.isReloading || now < this.reloadCooldownUntil || inst.ammo >= inst.maxAmmo) return;
     this.isReloading = true;
     this.reloadProgress = 0;
     if (inst.magProxy) inst.magProxy.visible = true;
-    if (inst.actions.reload && inst.mixer) inst.actions.reload.reset().play();
+    if (inst.actions.reload && inst.mixer) {
+      inst.actions.reload.reset();
+      inst.actions.reload.play();
+    }
 
     const dur = inst.cfg.reloadTime || 1.5;
     if (this.reloadTimer) clearTimeout(this.reloadTimer);
@@ -461,6 +476,7 @@ export class WeaponSystem {
       this.reloadTimer = null;
       this.isReloading = false;
       this.reloadProgress = 0;
+      this.reloadCooldownUntil = performance.now() * 0.001 + 0.35;
       if (inst.magProxy) inst.magProxy.visible = false;
       if (window.__fpsUI) window.__fpsUI.updateAmmo(inst.ammo, inst.maxAmmo);
     }, dur * 1000);
