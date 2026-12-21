@@ -1,4 +1,4 @@
-// weapons.js — FPS silah sistemi (180° karşıya hiza + dokunmatik/K döngü + debug panel)
+// weapons.js — Zorla karşıya (-Z) kilitli sürüm + K / dokunmatik döngü
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -28,7 +28,7 @@ export const SLOT_NAMES = ['idle', 'shoot', 'reload', 'grip', 'walk', 'run', 'ju
 export const EXTRA_PARTS = { akm: [], glock: [] };
 
 const DEG_STEPS = [0, 90, 180, 270];
-const STORAGE_KEY = 'fps_yaw_deg_v6';
+const STORAGE_KEY = 'fps_yaw_deg_v7';
 
 function loadSavedYaw() {
   try {
@@ -169,6 +169,7 @@ export class WeaponSystem {
 
     window.__fpsWeaponSystem = this;
     window.__fixYaw = () => this.cycleYaw();
+    window.__yaw = (deg) => this.setYawDeg(deg);
     this._bindKeyK();
     this._bindDebugTap();
   }
@@ -177,9 +178,7 @@ export class WeaponSystem {
     if (this._keyKBound) return;
     this._keyKBound = true;
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'k' || e.key === 'K') {
-        this.cycleYaw();
-      }
+      if (e.key === 'k' || e.key === 'K') this.cycleYaw();
     });
   }
 
@@ -197,8 +196,8 @@ export class WeaponSystem {
     dp.classList.remove('hidden');
     const curId = this.currentId || 'glock';
     const curYaw = this.getYawDeg(curId);
-    const lines = this.debugLog.slice(-4);
-    lines.push(`[K / DOKUN] ${curId} yaw=${curYaw}`);
+    const lines = this.debugLog.slice(-3);
+    lines.push(`[K/DOKUN] ${curId} yaw=${curYaw}`);
     dp.textContent = lines.join('\n');
   }
 
@@ -214,13 +213,20 @@ export class WeaponSystem {
     return WEAPON_CONFIG[id]?.yawDeg ?? 180;
   }
 
+  _forceYawOnInstance(inst, deg) {
+    if (!inst) return;
+    const rad = degToRad(deg);
+    inst.orientGroup.rotation.set(0, rad, 0);
+    inst.orientGroup.quaternion.setFromEuler(new THREE.Euler(0, rad, 0, 'YXZ'));
+  }
+
   setYawDeg(deg, id = this.currentId) {
     if (!id || !this.weapons[id]) return 180;
     const norm = ((deg % 360) + 360) % 360;
     this.savedYaw[id] = norm;
     saveYaw(this.savedYaw);
     const inst = this.weapons[id];
-    inst.orientGroup.rotation.set(0, degToRad(norm), 0);
+    this._forceYawOnInstance(inst, norm);
     this.debugLog.push(`[${id}] yaw=${norm}`);
     this._syncDebugPanel();
     return norm;
@@ -283,7 +289,7 @@ export class WeaponSystem {
 
     const loaded = await this._tryLoadGLTF([cfg.modelFile, ...(cfg.fallbackFiles || [])]);
     const yawDeg = this.getYawDeg(id);
-    inst.orientGroup.rotation.set(0, degToRad(yawDeg), 0);
+    this._forceYawOnInstance(inst, yawDeg);
 
     if (loaded) {
       const { gltf, file } = loaded;
@@ -371,7 +377,7 @@ export class WeaponSystem {
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
-    inst.orientGroup.rotation.set(0, degToRad(this.getYawDeg(id)), 0);
+    this._forceYawOnInstance(inst, this.getYawDeg(id));
     inst.pivot.rotation.set(0, 0, 0);
 
     this.isReloading = false;
@@ -456,8 +462,6 @@ export class WeaponSystem {
     const safeDt = Math.min(Math.max(dt || 0, 0), 0.05);
     if (inst.mixer) inst.mixer.update(safeDt);
 
-    inst.orientGroup.rotation.set(0, degToRad(this.getYawDeg(inst.id)), 0);
-
     this.recoilOffset = THREE.MathUtils.lerp(this.recoilOffset, 0, Math.min(1, safeDt * 18));
     this.recoilPitch = THREE.MathUtils.lerp(this.recoilPitch, 0, Math.min(1, safeDt * 16));
 
@@ -493,6 +497,9 @@ export class WeaponSystem {
       inst.pivot.rotation.z = THREE.MathUtils.lerp(inst.pivot.rotation.z, 0, Math.min(1, safeDt * 18));
       if (inst.magProxy) inst.magProxy.visible = false;
     }
+
+    // Mixer veya başka bir şey rotasyonu bozmasın diye her karenin sonunda kilitle
+    this._forceYawOnInstance(inst, this.getYawDeg(inst.id));
 
     const flash = inst.model && inst.model.userData ? inst.model.userData.flash : null;
     if (flash && flash.material) {
