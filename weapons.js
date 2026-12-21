@@ -1,4 +1,4 @@
-// weapons.js — FPS silah sistemi (silah kadrajda, FOV uyumlu)
+// weapons.js — FPS silah sistemi (yan bakış düzeltmeli, AKM aktif)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -47,9 +47,8 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.012,
     sound: 'glock',
 
-    // Kadrajın içine net oturan FPS konumu
-    position: [0.22, -0.18, -0.45],
-    rotation: [0, Math.PI, 0],
+    position: [0.24, -0.20, -0.48],
+    rotation: [0, Math.PI / 2, 0],
     scale: 1.0,
     zPush: 0.0
   },
@@ -68,8 +67,8 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.02,
     sound: 'akm',
 
-    position: [0.25, -0.20, -0.50],
-    rotation: [0, Math.PI, 0],
+    position: [0.26, -0.22, -0.52],
+    rotation: [0, Math.PI / 2, 0],
     scale: 1.0,
     zPush: 0.0
   }
@@ -94,7 +93,7 @@ export class WeaponSystem {
       this.camera.add(this.rigRoot);
     }
 
-    this.basePos = new THREE.Vector3(0.22, -0.18, -0.45);
+    this.basePos = new THREE.Vector3(0.24, -0.20, -0.48);
 
     this.isReloading = false;
     this.reloadTimer = null;
@@ -180,7 +179,7 @@ export class WeaponSystem {
       model.rotation.set(0, 0, 0);
 
       inst.pivot.add(model);
-      const rot = cfg.rotation || [0, Math.PI, 0];
+      const rot = cfg.rotation || [0, Math.PI / 2, 0];
       inst.pivot.rotation.set(rot[0], rot[1], rot[2]);
       inst.pivot.position.set(0, 0, cfg.zPush || 0);
 
@@ -305,7 +304,7 @@ export class WeaponSystem {
     inst.root.visible = true;
 
     const cfg = inst.cfg;
-    const p = cfg.position || [0.22, -0.18, -0.45];
+    const p = cfg.position || [0.24, -0.20, -0.48];
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
