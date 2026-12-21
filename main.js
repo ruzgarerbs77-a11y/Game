@@ -1,12 +1,7 @@
-// main.js — Telefon/NPC yok, sadece silah, eski harita, eski doğuş noktası
-
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { WeaponSystem } from './weapons.js';
 
-// ============================================================
-// 1. SAHNE, KAMERA, RENDERER
-// ============================================================
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87a7c7);
 
@@ -23,25 +18,17 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.3);
 sun.position.set(15, 30, 10);
 scene.add(sun);
 
-// ============================================================
-// 2. HARİTA (map.glb)
-// ============================================================
+// Harita
 const loader = new GLTFLoader();
 loader.load('./map.glb', (gltf) => {
-  const map = gltf.scene;
-  scene.add(map);
+  scene.add(gltf.scene);
 }, undefined, () => {
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(200, 200),
-    new THREE.MeshStandardMaterial({ color: 0x3a2a1a })
-  );
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: 0x3a2a1a }));
   ground.rotation.x = -Math.PI / 2;
   scene.add(ground);
 });
 
-// ============================================================
-// 3. OYUNCU (Eski doğuş noktası: 0, 1.7, 5)
-// ============================================================
+// Eski doğuş noktası
 const player = {
   position: new THREE.Vector3(0, 1.7, 5),
   velocity: new THREE.Vector3(),
@@ -54,26 +41,14 @@ const player = {
 };
 camera.position.copy(player.position);
 
-// ============================================================
-// 4. SİLAH SİSTEMİ
-// ============================================================
-const weaponSystem = new WeaponSystem(scene, camera, null, null);
-window.__fpsWeaponSystem = weaponSystem;
+// Silah
+const weaponSystem = new WeaponSystem(scene, camera);
+weaponSystem.loadAll().then(() => weaponSystem.equip('glock'));
 
-weaponSystem.loadAll().then(() => {
-  weaponSystem.equip('glock');
-});
-
-// ============================================================
-// 5. GİRİŞ
-// ============================================================
+// Giriş
 const keys = {};
-window.addEventListener('keydown', (e) => {
-  keys[e.code] = true;
-});
-window.addEventListener('keyup', (e) => {
-  keys[e.code] = false;
-});
+window.addEventListener('keydown', (e) => keys[e.code] = true);
+window.addEventListener('keyup', (e) => keys[e.code] = false);
 
 renderer.domElement.addEventListener('click', () => {
   if (!document.pointerLockElement) renderer.domElement.requestPointerLock();
@@ -106,9 +81,7 @@ document.addEventListener('mouseup', (e) => {
   }
 });
 
-// ============================================================
-// 6. DOKUNMATİK BUTONLAR
-// ============================================================
+// Dokunmatik butonlar (Joystick ve ATEŞ)
 function bindTouchButtons() {
   const fireBtn = document.querySelector('#btn-fire, #fire-btn, [data-action="fire"], .ates-btn');
   if (fireBtn && !fireBtn.dataset.bound) {
@@ -143,9 +116,6 @@ function bindTouchButtons() {
 setTimeout(bindTouchButtons, 1000);
 setTimeout(bindTouchButtons, 2000);
 
-// ============================================================
-// 7. HAREKET
-// ============================================================
 function updatePlayer(dt) {
   const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
@@ -193,9 +163,6 @@ function updatePlayer(dt) {
   camera.rotation.x = player.pitch;
 }
 
-// ============================================================
-// 8. DÖNGÜ
-// ============================================================
 let lastTime = performance.now();
 function animate() {
   requestAnimationFrame(animate);
@@ -205,14 +172,10 @@ function animate() {
 
   updatePlayer(dt);
   weaponSystem.update(dt);
-
   renderer.render(scene, camera);
 }
 animate();
 
-// ============================================================
-// 9. RESIZE
-// ============================================================
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
