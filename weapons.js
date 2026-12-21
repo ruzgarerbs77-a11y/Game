@@ -1,4 +1,4 @@
-// weapons.js — FPS silah sistemi (AKM geçici iptal, yeni Glock 19 rig + animasyon eşleştirme)
+// weapons.js — FPS silah sistemi (büyütülmüş Glock 19, AKM geçici iptal)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -39,7 +39,7 @@ export const WEAPON_CONFIG = {
     modelFile: './Rigged Glock 19 by PuKkBuMXDD - gDhOo5jkNX.glb',
     magSize: 12,
     fireRate: 0.16,
-    damage: 18,
+    damage: 25,
     reloadTime: 1.4,
     adsFov: 55,
     normalFov: 75,
@@ -47,15 +47,14 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.012,
     sound: 'glock',
 
-    // Sağ-alt FPS duruşu (modelin durma/konum ayarı)
-    position: [0.30, -0.24, -0.45],
+    position: [0.33, -0.25, -0.42],
     rotation: [0, Math.PI / 2, 0],
-    scale: 1.0,
+    scale: 1.25,
     zPush: 0.0
   },
   akm: {
     id: 'akm',
-    enabled: false, // Geçici iptal (silinmedi)
+    enabled: false,
     displayName: 'AKM',
     modelFile: './akm_rig.glb',
     magSize: 30,
@@ -68,14 +67,14 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.02,
     sound: 'akm',
 
-    position: [0.32, -0.26, -0.52],
+    position: [0.35, -0.27, -0.48],
     rotation: [0, Math.PI / 2, 0],
-    scale: 1.0,
+    scale: 1.2,
     zPush: 0.0
   }
 };
 
-const TARGET_LENGTH = 0.55;
+const TARGET_LENGTH = 0.78;
 
 export class WeaponSystem {
   constructor(scene, camera, audio, collision) {
@@ -94,7 +93,7 @@ export class WeaponSystem {
       this.camera.add(this.rigRoot);
     }
 
-    this.basePos = new THREE.Vector3(0.30, -0.24, -0.45);
+    this.basePos = new THREE.Vector3(0.33, -0.25, -0.42);
 
     this.isReloading = false;
     this.reloadTimer = null;
@@ -138,8 +137,7 @@ export class WeaponSystem {
     this.weapons[id] = inst;
 
     try {
-      const encodedFile = encodeURI(cfg.modelFile);
-      const gltf = await this.loader.loadAsync(encodedFile);
+      const gltf = await this.loader.loadAsync(encodeURI(cfg.modelFile));
       inst.gltf = gltf;
       const model = gltf.scene;
 
@@ -166,7 +164,6 @@ export class WeaponSystem {
         }
       });
 
-      // 1) Otomatik normalize (Armature merkezini bozmadan sadece scale)
       model.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(model);
       const size = box.getSize(new THREE.Vector3());
@@ -180,7 +177,6 @@ export class WeaponSystem {
       model.position.set(0, 0, 0);
       model.rotation.set(0, 0, 0);
 
-      // 2) Pivot içine al ve dönüşü pivot'a ver
       inst.pivot.add(model);
       const rot = cfg.rotation || [0, 0, 0];
       inst.pivot.rotation.set(rot[0], rot[1], rot[2]);
@@ -189,7 +185,6 @@ export class WeaponSystem {
       inst.root.add(inst.pivot);
       inst.model = model;
 
-      // 3) Animasyon mixer
       inst.mixer = new THREE.AnimationMixer(model);
 
       const clipNames = gltf.animations.map(c => c.name);
@@ -236,7 +231,6 @@ export class WeaponSystem {
       }
     }
 
-    // Idle yoksa ilk mevcut klibi durma (base) referansı olarak kullan
     if (inst.actions.idle) {
       inst.actions.idle.play();
       inst.activeAction = inst.actions.idle;
@@ -278,17 +272,15 @@ export class WeaponSystem {
 
   equip(id) {
     if (!this.weapons[id]) return;
-
     for (const key of Object.keys(this.weapons)) {
       this.weapons[key].root.visible = false;
     }
-
     this.currentId = id;
     const inst = this.weapons[id];
     inst.root.visible = true;
 
     const cfg = inst.cfg;
-    const p = cfg.position || [0.30, -0.24, -0.45];
+    const p = cfg.position || [0.33, -0.25, -0.42];
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
