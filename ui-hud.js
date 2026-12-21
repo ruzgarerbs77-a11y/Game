@@ -1,4 +1,4 @@
-// ui-hud.js — HUD, joystick, kamera alanı, aksiyon butonları, ayarlar, çanta
+// ui-hud.js — HUD, joystick, kamera alanı, aksiyon butonları, ayarlar, çanta (düzeltilmiş)
 
 export class HUD {
   constructor() {
@@ -27,6 +27,7 @@ export class HUD {
     this.btnADS = document.getElementById('btn-ads');
     this.btnReload = document.getElementById('btn-reload');
     this.btnJump = document.getElementById('btn-jump');
+    this.btnRun = document.getElementById('btn-run'); // Opsiyonel koşma butonu
     this.btnBag = document.getElementById('btn-bag');
     this.btnSettings = document.getElementById('btn-settings');
 
@@ -35,11 +36,13 @@ export class HUD {
     this.cameraLook = { active: false, id: null, lastX: 0, lastY: 0 };
     this.fireHeld = false;
     this.adsHeld = false;
+    this.sprintHeld = false;
 
     // Callback'ler
     this.onShoot = null;
     this.onReload = null;
     this.onJump = null;
+    this.onSprint = null;
     this.onADS = null;
     this.onMove = null;
     this.onLook = null;
@@ -69,6 +72,18 @@ export class HUD {
     this._bindSettings();
 
     this._applySettings();
+  }
+
+  _getAllButtons() {
+    return [
+      this.btnFire,
+      this.btnADS,
+      this.btnReload,
+      this.btnJump,
+      this.btnRun,
+      this.btnBag,
+      this.btnSettings
+    ].filter(Boolean);
   }
 
   // -------- AYARLAR --------
@@ -118,13 +133,12 @@ export class HUD {
     const setVol = document.getElementById('set-volume');
     if (setVol) setVol.value = this.settings.volume;
 
-    // buton konumları
-    const buttons = [this.btnFire, this.btnADS, this.btnReload, this.btnJump, this.btnBag, this.btnSettings];
-    buttons.forEach(btn => {
-      if (!btn) return;
+    // Kaydedilmiş buton konumları (sadece varsa uygula)
+    this._getAllButtons().forEach(btn => {
       const key = btn.dataset.btn;
+      if (!key) return;
       const pos = this.buttonPositions[key];
-      if (pos) {
+      if (pos && pos.left && pos.top) {
         btn.style.left = pos.left;
         btn.style.top = pos.top;
         btn.style.right = 'auto';
@@ -134,49 +148,66 @@ export class HUD {
   }
 
   _bindSettings() {
-    this.settingsClose.addEventListener('click', () => this.closeSettings());
-    document.getElementById('set-opacity').addEventListener('input', (e) => {
-      this.settings.opacity = parseFloat(e.target.value);
-      this._applySettings();
-      this._saveSettings();
-    });
-    document.getElementById('set-sens').addEventListener('input', (e) => {
-      this.settings.sensitivity = parseFloat(e.target.value);
-      this._saveSettings();
-    });
-    document.getElementById('set-volume').addEventListener('input', (e) => {
-      this.settings.volume = parseFloat(e.target.value);
-      this._saveSettings();
-      if (window.__fpsAudio) window.__fpsAudio.setVolume(this.settings.volume);
-    });
-    document.getElementById('set-reset-buttons').addEventListener('click', () => {
-      this.buttonPositions = {};
-      this._saveButtonPositions();
-      const buttons = [this.btnFire, this.btnADS, this.btnReload, this.btnJump, this.btnBag, this.btnSettings];
-      buttons.forEach(btn => {
-        if (!btn) return;
-        btn.style.left = '';
-        btn.style.top = '';
-        btn.style.right = '';
-        btn.style.bottom = '';
+    if (this.settingsClose) {
+      this.settingsClose.addEventListener('click', () => this.closeSettings());
+    }
+    const setOp = document.getElementById('set-opacity');
+    if (setOp) {
+      setOp.addEventListener('input', (e) => {
+        this.settings.opacity = parseFloat(e.target.value);
+        this._applySettings();
+        this._saveSettings();
       });
-      // varsayılan CSS konumlarına dönmek için class'ları yeniden uygula:
-      // CSS zaten default'ları veriyor, inline'ları sildik.
-    });
-    document.getElementById('set-toggle-debug').addEventListener('click', () => {
-      const dp = document.getElementById('debug-panel');
-      if (dp) dp.classList.toggle('hidden');
-    });
+    }
+    const setSens = document.getElementById('set-sens');
+    if (setSens) {
+      setSens.addEventListener('input', (e) => {
+        this.settings.sensitivity = parseFloat(e.target.value);
+        this._saveSettings();
+      });
+    }
+    const setVol = document.getElementById('set-volume');
+    if (setVol) {
+      setVol.addEventListener('input', (e) => {
+        this.settings.volume = parseFloat(e.target.value);
+        this._saveSettings();
+        if (window.__fpsAudio) window.__fpsAudio.setVolume(this.settings.volume);
+      });
+    }
+    const setReset = document.getElementById('set-reset-buttons');
+    if (setReset) {
+      setReset.addEventListener('click', () => {
+        this.buttonPositions = {};
+        this._saveButtonPositions();
+        this._getAllButtons().forEach(btn => {
+          btn.style.left = '';
+          btn.style.top = '';
+          btn.style.right = '';
+          btn.style.bottom = '';
+        });
+      });
+    }
+    const setDebug = document.getElementById('set-toggle-debug');
+    if (setDebug) {
+      setDebug.addEventListener('click', () => {
+        const dp = document.getElementById('debug-panel');
+        if (dp) dp.classList.toggle('hidden');
+      });
+    }
   }
 
   openSettings() {
     this.settingsOpen = true;
-    this.settingsPanel.classList.remove('hidden');
+    this.fireHeld = false;
+    this.adsHeld = false;
+    this.sprintHeld = false;
+    if (this.onSprint) this.onSprint(false);
+    if (this.settingsPanel) this.settingsPanel.classList.remove('hidden');
     if (this.onUIBlock) this.onUIBlock(true);
   }
   closeSettings() {
     this.settingsOpen = false;
-    this.settingsPanel.classList.add('hidden');
+    if (this.settingsPanel) this.settingsPanel.classList.add('hidden');
     if (!this.bagOpen && this.onUIBlock) this.onUIBlock(false);
   }
 
@@ -184,7 +215,7 @@ export class HUD {
   _bindJoystick() {
     const zone = this.joystickZone;
     const knob = this.joystickKnob;
-    const base = this.joystickBase;
+    if (!zone || !knob || !this.joystickBase) return;
 
     const onStart = (e) => {
       if (this.joystick.active) return;
@@ -251,6 +282,8 @@ export class HUD {
   // -------- KAMERA ALANI --------
   _bindCamera() {
     const zone = this.cameraZone;
+    if (!zone) return;
+
     const onStart = (e) => {
       if (this.bagOpen || this.settingsOpen) return;
       if (this.cameraLook.active) return;
@@ -301,60 +334,55 @@ export class HUD {
 
   // -------- BUTONLAR --------
   _bindButtons() {
-    const allBtns = [this.btnFire, this.btnADS, this.btnReload, this.btnJump, this.btnBag, this.btnSettings];
-    const editable = [this.btnFire, this.btnADS, this.btnReload, this.btnJump, this.btnBag, this.btnSettings];
+    const editable = this._getAllButtons();
 
-    // Sürükle-bırak (ayarlar açıkken veya uzun basınca)
+    // Sürükle-bırak YALNIZCA Ayarlar açıkken aktif
     this._bindDragButtons(editable);
 
-    // Basit dokunma
     const addTap = (btn, cb) => {
-      let moved = false;
-      let startX = 0, startY = 0;
+      if (!btn) return;
       btn.addEventListener('touchstart', (e) => {
-        moved = false;
-        startX = e.touches[0].clientX;
-        startY = e.touches[0].clientY;
+        if (this.settingsOpen) return;
         if (btn.dataset.btn === 'fire') this.fireHeld = true;
         if (btn.dataset.btn === 'ads') this.adsHeld = true;
-      }, { passive: true });
-      btn.addEventListener('touchmove', (e) => {
-        const dx = e.touches[0].clientX - startX;
-        const dy = e.touches[0].clientY - startY;
-        if (Math.abs(dx) > 8 || Math.abs(dy) > 8) moved = true;
-      }, { passive: true });
-      btn.addEventListener('touchend', (e) => {
-        if (btn.dataset.btn === 'fire') this.fireHeld = false;
-        if (btn.dataset.btn === 'ads') this.adsHeld = false;
-        if (!moved) cb();
+        if (btn.dataset.btn === 'run') {
+          this.sprintHeld = true;
+          if (this.onSprint) this.onSprint(true);
+        }
+        if (cb) cb();
         e.preventDefault();
       }, { passive: false });
-      btn.addEventListener('touchcancel', () => {
+
+      const release = () => {
         if (btn.dataset.btn === 'fire') this.fireHeld = false;
-        if (btn.dataset.btn === 'ads') this.adsHeld = false;
-      });
+        if (btn.dataset.btn === 'ads') {
+          this.adsHeld = false;
+          if (this.onADS) this.onADS(false);
+        }
+        if (btn.dataset.btn === 'run') {
+          this.sprintHeld = false;
+          if (this.onSprint) this.onSprint(false);
+        }
+      };
+
+      btn.addEventListener('touchend', release, { passive: false });
+      btn.addEventListener('touchcancel', release, { passive: false });
     };
 
     addTap(this.btnFire, () => { if (this.onShoot) this.onShoot(); });
     addTap(this.btnADS, () => { if (this.onADS) this.onADS(true); });
     addTap(this.btnReload, () => { if (this.onReload) this.onReload(); });
     addTap(this.btnJump, () => { if (this.onJump) this.onJump(); });
+    addTap(this.btnRun, null);
     addTap(this.btnBag, () => this.toggleBag());
     addTap(this.btnSettings, () => this.toggleSettings());
-
-    // ADS bırakılınca false
-    this.btnADS.addEventListener('touchend', () => { if (this.onADS) this.onADS(false); });
-    this.btnADS.addEventListener('touchcancel', () => { if (this.onADS) this.onADS(false); });
   }
 
   _bindDragButtons(buttons) {
-    // Uzun basıp sürükleme veya ayarlar açıkken sürükleme
     buttons.forEach(btn => {
       let dragging = false;
       let startX = 0, startY = 0;
       let origLeft = 0, origTop = 0;
-      let longPressTimer = null;
-      let dragEnabled = false;
 
       const startDrag = (t) => {
         const rect = btn.getBoundingClientRect();
@@ -373,11 +401,9 @@ export class HUD {
         if (!dragging) return;
         let nx = origLeft + (t.clientX - startX);
         let ny = origTop + (t.clientY - startY);
-        // grid snap 20px
         const grid = 20;
         nx = Math.round(nx / grid) * grid;
         ny = Math.round(ny / grid) * grid;
-        // ekran sınırları
         const w = window.innerWidth, h = window.innerHeight;
         nx = Math.max(0, Math.min(w - btn.offsetWidth, nx));
         ny = Math.max(0, Math.min(h - btn.offsetHeight, ny));
@@ -389,59 +415,46 @@ export class HUD {
         if (!dragging) return;
         dragging = false;
         const key = btn.dataset.btn;
-        this.buttonPositions[key] = { left: btn.style.left, top: btn.style.top };
-        this._saveButtonPositions();
+        if (key) {
+          this.buttonPositions[key] = { left: btn.style.left, top: btn.style.top };
+          this._saveButtonPositions();
+        }
       };
 
       btn.addEventListener('touchstart', (e) => {
-        const t = e.touches[0];
-        dragEnabled = this.settingsOpen;
-        if (dragEnabled) {
-          startDrag(t);
-          e.preventDefault();
-        } else {
-          // uzun basıp sürükle
-          longPressTimer = setTimeout(() => {
-            dragEnabled = true;
-            startDrag(t);
-            btn.style.opacity = '0.5';
-          }, 500);
-        }
+        if (!this.settingsOpen) return;
+        startDrag(e.touches[0]);
+        e.preventDefault();
       }, { passive: false });
 
       btn.addEventListener('touchmove', (e) => {
-        const t = e.touches[0];
-        if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
-        if (dragEnabled && dragging) {
-          moveDrag(t);
-          e.preventDefault();
-        }
+        if (!this.settingsOpen || !dragging) return;
+        moveDrag(e.touches[0]);
+        e.preventDefault();
       }, { passive: false });
 
       btn.addEventListener('touchend', (e) => {
-        if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
-        if (dragEnabled) {
-          endDrag();
-          dragEnabled = this.settingsOpen;
-          btn.style.opacity = this.settings.opacity;
-          e.preventDefault();
-        }
+        if (!this.settingsOpen || !dragging) return;
+        endDrag();
+        e.preventDefault();
       }, { passive: false });
+
       btn.addEventListener('touchcancel', () => {
-        if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
-        if (dragEnabled && dragging) endDrag();
-        dragEnabled = this.settingsOpen;
-        btn.style.opacity = this.settings.opacity;
+        if (dragging) endDrag();
       });
     });
   }
 
   // -------- ÇANTA --------
   _bindBag() {
-    this.bagClose.addEventListener('click', () => this.closeBag());
-    this.bagDrop.addEventListener('click', () => {
-      if (this.onDrop) this.onDrop();
-    });
+    if (this.bagClose) {
+      this.bagClose.addEventListener('click', () => this.closeBag());
+    }
+    if (this.bagDrop) {
+      this.bagDrop.addEventListener('click', () => {
+        if (this.onDrop) this.onDrop();
+      });
+    }
   }
 
   toggleBag() {
@@ -450,13 +463,15 @@ export class HUD {
   }
   openBag() {
     this.bagOpen = true;
-    this.bagPanel.classList.remove('hidden');
+    this.fireHeld = false;
+    this.adsHeld = false;
+    if (this.bagPanel) this.bagPanel.classList.remove('hidden');
     if (this.onUIBlock) this.onUIBlock(true);
     this.refreshBag();
   }
   closeBag() {
     this.bagOpen = false;
-    this.bagPanel.classList.add('hidden');
+    if (this.bagPanel) this.bagPanel.classList.add('hidden');
     if (!this.settingsOpen && this.onUIBlock) this.onUIBlock(false);
   }
 
@@ -467,7 +482,6 @@ export class HUD {
 
   refreshBag() {
     if (!this.bagItems) return;
-    // Dışarıdan veri al
     const items = window.__bagItems || [];
     const current = window.__currentWeapon || null;
     this.bagItems.innerHTML = '';
