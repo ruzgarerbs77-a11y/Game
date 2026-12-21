@@ -1,4 +1,4 @@
-// weapons.js — FPS silah sistemi (yan bakış düzeltmeli, AKM aktif)
+// weapons.js — FPS silah sistemi (önceki Glock'a dönüş, AKM aktif)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -36,7 +36,8 @@ export const WEAPON_CONFIG = {
     id: 'glock',
     enabled: true,
     displayName: 'Glock 19',
-    modelFile: './Rigged Glock 19 by PuKkBuMXDD - gDhOo5jkNX.glb',
+    // Önceki Glock dosyan farklı adtaysa (ör. ./glock.glb) sadece burayı değiştir:
+    modelFile: './glock_rig.glb',
     magSize: 12,
     fireRate: 0.16,
     damage: 25,
@@ -47,7 +48,7 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.012,
     sound: 'glock',
 
-    position: [0.24, -0.20, -0.48],
+    position: [0.30, -0.24, -0.45],
     rotation: [0, Math.PI / 2, 0],
     scale: 1.0,
     zPush: 0.0
@@ -67,14 +68,14 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.02,
     sound: 'akm',
 
-    position: [0.26, -0.22, -0.52],
+    position: [0.32, -0.26, -0.52],
     rotation: [0, Math.PI / 2, 0],
     scale: 1.0,
     zPush: 0.0
   }
 };
 
-const TARGET_LENGTH = 0.52;
+const TARGET_LENGTH = 0.55;
 
 export class WeaponSystem {
   constructor(scene, camera, audio, collision) {
@@ -93,7 +94,7 @@ export class WeaponSystem {
       this.camera.add(this.rigRoot);
     }
 
-    this.basePos = new THREE.Vector3(0.24, -0.20, -0.48);
+    this.basePos = new THREE.Vector3(0.30, -0.24, -0.45);
 
     this.isReloading = false;
     this.reloadTimer = null;
@@ -304,7 +305,7 @@ export class WeaponSystem {
     inst.root.visible = true;
 
     const cfg = inst.cfg;
-    const p = cfg.position || [0.24, -0.20, -0.48];
+    const p = cfg.position || [0.30, -0.24, -0.45];
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
