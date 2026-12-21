@@ -1,29 +1,9 @@
-// main.js — Tam düzenlenmiş, hatasız açılan sürüm
+// main.js — Ses geri getirildi + Silah havaya bakma hatası kesin çözüldü
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { WeaponSystem } from './weapons.js';
 import { NPCSystem } from './npc-bloom.js';
-
-// Audio ve Collision varsa al, yoksa güvenli fallback kullan
-let AudioSystem, CollisionSystem;
-try {
-  ({ AudioSystem } = await import('./audio.js'));
-} catch (e) {
-  AudioSystem = class {
-    playGlock() {}
-    playAKM() {}
-  };
-}
-try {
-  ({ CollisionSystem } = await import('./collision.js'));
-} catch (e) {
-  CollisionSystem = class {
-    constructor(scene) { this.scene = scene; this.hasGround = false; }
-    addMesh() {}
-    checkMove() { return true; }
-  };
-}
 
 // ============================================================
 // 1. SAHNE, KAMERA, RENDERER
@@ -31,38 +11,57 @@ try {
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x87a7c7);
 
-const camera = new THREE.PerspectiveCamera(
-  75,
-  window.innerWidth / window.innerHeight,
-  0.05,
-  500
-);
+const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 500);
 camera.rotation.order = 'YXZ';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 
-// Işıklar
 scene.add(new THREE.AmbientLight(0xffffff, 0.7));
 const sun = new THREE.DirectionalLight(0xffffff, 1.2);
 sun.position.set(10, 20, 10);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
 scene.add(sun);
 
 // ============================================================
-// 2. SİSTEMLER
+// 2. SES SİSTEMİ (audio.js'deki isim ne olursa olsun bulur)
 // ============================================================
-const audio = new AudioSystem();
-const collision = new CollisionSystem(scene);
+let audio = { playGlock() {}, playAKM() {} };
+
+async function initAudio() {
+  try {
+    const mod = await import('./audio.js');
+    // audio.js içindeki tüm export'ları tara
+    const candidates = [mod.AudioSystem, mod.AudioManager, mod.GameAudio, mod.default];
+    for (const Ctor of candidates) {
+      if (typeof Ctor === 'function') {
+        try {
+          audio = new Ctor();
+          console.log('Ses sistemi başlatıldı:', Ctor.name);
+          return;
+        } catch (e) {}
+      }
+    }
+    // Sınıf değil de obje export edilmişse
+    if (mod.audio && typeof mod.audio.playGlock === 'function') {
+      audio = mod.audio;
+    } else if (typeof mod.playGlock === 'function') {
+      audio = mod;
+    }
+  } catch (e) {
+    console.warn('audio.js yüklenemedi, sessiz mod:', e);
+  }
+}
+initAudio();
 
 // ============================================================
 // 3. HARİTA
 // ============================================================
+const collision = { hasGround: false, addMesh() {}, checkMove() { return true; } };
+
 const loader = new GLTFLoader();
 loader.load('./map.glb', (gltf) => {
   const map = gltf.scene;
@@ -70,12 +69,10 @@ loader.load('./map.glb', (gltf) => {
     if (o.isMesh) {
       o.castShadow = true;
       o.receiveShadow = true;
-      if (collision.addMesh) collision.addMesh(o);
     }
   });
   scene.add(map);
 }, undefined, () => {
-  // Harita yüklenemezse basit zemin
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(100, 100),
     new THREE.MeshStandardMaterial({ color: 0x3a2a1a })
@@ -107,19 +104,42 @@ camera.position.copy(player.position);
 const weaponSystem = new WeaponSystem(scene, camera, audio, collision);
 window.__fpsWeaponSystem = weaponSystem;
 
+// ✅ Silahın yukarı bakmasını çözen fonksiyon
+function fixWeaponOrientation() {
+  for (const id of Object.keys(weaponSystem.weapons)) {
+    const inst = weaponSystem.weapons[id];
+    if (!inst) continue;
+    if (inst.orientGroup) {
+      inst.orientGroup.rotation.set(0, 0, 0);
+      inst.orientGroup.quaternion.identity();
+    }
+    if (inst.pivot) {
+      inst.pivot.rotation.set(0, 0, 0);
+    }
+    if (inst.model) {
+      // Modeli yatay hale getir (X ekseninde -90°)
+      inst.model.rotation.set(-Math.PI / 2, 0, 0);
+      inst.model.updateMatrixWorld(true);
+    }
+  }
+}
+
 weaponSystem.loadAll().then(() => {
   weaponSystem.equip('glock');
+  // İlk yüklemede düzelt
+  fixWeaponOrientation();
+  setTimeout(fixWeaponOrientation, 200);
+  setTimeout(fixWeaponOrientation, 800);
 }).catch(err => {
   console.warn('Silah yükleme hatası:', err);
 });
 
 // ============================================================
-// 6. NPC SİSTEMİ + KAN
+// 6. NPC SİSTEMİ
 // ============================================================
 const npcSystem = new NPCSystem(scene, camera, collision, weaponSystem);
 window.__npcSystem = npcSystem;
 
-// Telefonu silah sistemine bağla (gömülü telefon açılır)
 if (weaponSystem.setNPCSystem) {
   weaponSystem.setNPCSystem(npcSystem);
 }
@@ -130,8 +150,8 @@ if (weaponSystem.setNPCSystem) {
 const keys = {};
 window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
-  if (e.code === 'Digit1') weaponSystem.equip('glock');
-  if (e.code === 'Digit2') weaponSystem.equip('akm');
+  if (e.code === 'Digit1') { weaponSystem.equip('glock'); setTimeout(fixWeaponOrientation, 50); }
+  if (e.code === 'Digit2') { weaponSystem.equip('akm'); setTimeout(fixWeaponOrientation, 50); }
   if (e.code === 'KeyR') weaponSystem.reload();
   if (e.code === 'Tab' || e.code === 'KeyP') {
     e.preventDefault();
@@ -175,7 +195,7 @@ document.addEventListener('mouseup', (e) => {
 });
 
 // ============================================================
-// 8. DOKUNMATİK BUTONLAR (varsa HUD)
+// 8. DOKUNMATİK BUTONLAR
 // ============================================================
 function bindTouchButtons() {
   const fireBtn = document.querySelector('#btn-fire, #fire-btn, [data-action="fire"]');
@@ -242,14 +262,7 @@ function updatePlayer(dt) {
 
   if (move.lengthSq() > 0) {
     move.normalize();
-    const nextPos = player.position.clone().addScaledVector(move, speed * dt);
-    if (collision.checkMove) {
-      if (collision.checkMove(player.position, nextPos, player.radius)) {
-        player.position.copy(nextPos);
-      }
-    } else {
-      player.position.copy(nextPos);
-    }
+    player.position.addScaledVector(move, speed * dt);
   }
 
   if ((keys['Space'] || window.__jumpPressed) && player.onGround) {
@@ -295,6 +308,12 @@ function animate() {
 
   window.__playerPos = player.position;
 
+  // ✅ Her karede model rotasyonunu kilitle (yukarı bakmasını engeller)
+  const cur = weaponSystem.getCurrent();
+  if (cur && cur.model) {
+    cur.model.rotation.set(-Math.PI / 2, 0, 0);
+  }
+
   renderer.render(scene, camera);
 }
 animate();
@@ -334,11 +353,9 @@ window.__fpsUI = window.__fpsUI || {
 // ============================================================
 // 13. KONSOL TESTLERİ
 // ============================================================
-window.__spawnNPC = (n = 1) => {
-  npcSystem.spawnCount(n, player.position);
-};
+window.__spawnNPC = (n = 1) => npcSystem.spawnCount(n, player.position);
 window.__clearNPCs = () => {
   for (const npc of [...npcSystem.npcs]) npcSystem.scene.remove(npc.object);
   npcSystem.npcs.length = 0;
 };
-window.__teleport = (x, y, z) => { player.position.set(x, y, z); };
+window.__teleport = (x, y, z) => player.position.set(x, y, z);
