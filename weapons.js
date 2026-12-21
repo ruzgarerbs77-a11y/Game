@@ -1,4 +1,4 @@
-// weapons.js — FPS silah sistemi (tam kod, dengeli Glock 19 boyutu)
+// weapons.js — FPS silah sistemi (tam kod, AKM aktif + Glock 19 dengeli boyut)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -14,8 +14,8 @@ export const ANIM_ALIASES = {
     jump:   ['jump', 'glock_jump', 'air', 'leap']
   },
   akm: {
-    idle:   ['idle', 'akm_idle', 'ak_idle', 'ak47_idle', 'rifle_idle'],
-    shoot:  ['shoot', 'fire', 'akm_shoot', 'ak_fire', 'ak47_shoot', 'rifle_shoot'],
+    idle:   ['idle', 'akm_idle', 'ak_idle', 'ak47_idle', 'rifle_idle', 'rest', 'pose', 'stand'],
+    shoot:  ['shoot', 'fire', 'akm_shoot', 'ak_fire', 'ak47_shoot', 'rifle_shoot', 'attack'],
     reload: ['reload', 'akm_reload', 'ak_reload', 'ak47_reload', 'rifle_reload'],
     grip:   ['grip', 'ads', 'aim', 'akm_aim', 'ak47_aim'],
     walk:   ['walk', 'akm_walk', 'ak_walk', 'walk_01'],
@@ -47,14 +47,14 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.012,
     sound: 'glock',
 
-    position: [0.34, -0.27, -0.50],
+    position: [0.34, -0.26, -0.56],
     rotation: [0, Math.PI / 2, 0],
-    scale: 1.0,
+    scale: 0.85,
     zPush: 0.0
   },
   akm: {
     id: 'akm',
-    enabled: false,
+    enabled: true,
     displayName: 'AKM',
     modelFile: './akm_rig.glb',
     magSize: 30,
@@ -67,14 +67,14 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.02,
     sound: 'akm',
 
-    position: [0.35, -0.27, -0.52],
+    position: [0.36, -0.28, -0.60],
     rotation: [0, Math.PI / 2, 0],
-    scale: 1.0,
+    scale: 0.9,
     zPush: 0.0
   }
 };
 
-const TARGET_LENGTH = 0.62;
+const TARGET_LENGTH = 0.50;
 
 export class WeaponSystem {
   constructor(scene, camera, audio, collision) {
@@ -93,7 +93,7 @@ export class WeaponSystem {
       this.camera.add(this.rigRoot);
     }
 
-    this.basePos = new THREE.Vector3(0.34, -0.27, -0.50);
+    this.basePos = new THREE.Vector3(0.34, -0.26, -0.56);
 
     this.isReloading = false;
     this.reloadTimer = null;
@@ -109,7 +109,7 @@ export class WeaponSystem {
   async loadAll() {
     for (const id of Object.keys(WEAPON_CONFIG)) {
       if (WEAPON_CONFIG[id].enabled === false) {
-        this.debugLog.push(`[${id}] geçici iptal (enabled: false)`);
+        this.debugLog.push(`[${id}] devre dışı (enabled: false)`);
         continue;
       }
       await this._loadWeapon(id);
@@ -196,7 +196,7 @@ export class WeaponSystem {
     } catch (e) {
       console.warn(`[weapons] ${cfg.modelFile} yüklenemedi (${e.message})`);
       const geo = new THREE.BoxGeometry(0.06, 0.12, 0.35);
-      const mat = new THREE.MeshStandardMaterial({ color: 0x333333 });
+      const mat = new THREE.MeshStandardMaterial({ color: id === 'akm' ? 0x5c3a1a : 0x333333 });
       const mesh = new THREE.Mesh(geo, mat);
       inst.pivot.add(mesh);
       inst.root.add(inst.pivot);
@@ -271,7 +271,39 @@ export class WeaponSystem {
   }
 
   equip(id) {
+    // Config'de varsa ama henüz yüklenmediyse (örneğin geç açıldıysa) fallback instance oluştur
+    if (!this.weapons[id] && WEAPON_CONFIG[id]) {
+      const cfg = WEAPON_CONFIG[id];
+      const inst = {
+        id,
+        cfg,
+        gltf: null,
+        mixer: null,
+        actions: {},
+        activeAction: null,
+        currentSlot: 'idle',
+        ammo: cfg.magSize,
+        maxAmmo: cfg.magSize,
+        root: new THREE.Group(),
+        pivot: new THREE.Group(),
+        model: null,
+        extraMixers: [],
+        extraObjects: []
+      };
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 0.12, 0.45),
+        new THREE.MeshStandardMaterial({ color: id === 'akm' ? 0x5c3a1a : 0x333333 })
+      );
+      inst.pivot.add(mesh);
+      inst.root.add(inst.pivot);
+      inst.model = mesh;
+      this.rigRoot.add(inst.root);
+      this.weapons[id] = inst;
+      this._loadWeapon(id);
+    }
+
     if (!this.weapons[id]) return;
+
     for (const key of Object.keys(this.weapons)) {
       this.weapons[key].root.visible = false;
     }
@@ -280,7 +312,7 @@ export class WeaponSystem {
     inst.root.visible = true;
 
     const cfg = inst.cfg;
-    const p = cfg.position || [0.34, -0.27, -0.50];
+    const p = cfg.position || [0.34, -0.26, -0.56];
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
@@ -291,6 +323,12 @@ export class WeaponSystem {
     }
     this.isReloading = false;
     this._playSlot('idle');
+
+    window.__currentWeapon = id;
+    if (window.__fpsUI) {
+      window.__fpsUI.updateWeaponName(cfg.displayName);
+      window.__fpsUI.updateAmmo(inst.ammo, inst.maxAmmo);
+    }
   }
 
   getCurrent() {
