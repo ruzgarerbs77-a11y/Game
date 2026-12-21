@@ -1,6 +1,7 @@
-// audio.js — iOS Safari uyumlu ses yöneticisi.
-// - 4 kademeli fallback: WebAudio buffer → HTMLAudio → synth → hiçbiri
-// - İlk dokunuşta kilidi açar, glockses.mp3'ü hem fetch hem <audio> ile yükler.
+// audio.js — iOS Safari uyumlu ses yöneticisi (düzeltilmiş)
+// - 4 kademeli fallback: WebAudio buffer -> HTMLAudio -> synth -> hiçbiri
+// - ctx.state 'running' olmadan kilidi tam açılmış saymaz
+// - glockses.mp3 yüklenirken sessiz/kilitli kalmayı önler
 
 export class AudioManager {
   constructor() {
@@ -14,13 +15,16 @@ export class AudioManager {
     this.loading = false;
     this.pending = [];
     this.debug = [];
+    this._unlockPromise = null;
   }
 
   unlock() {
-    if (this.unlocked && this.ctx && this.ctx.state === 'running') return;
-
     const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) { this.debug.push('AudioContext yok'); return; }
+    if (!AC) {
+      this.debug.push('AudioContext yok');
+      this._preloadGlock();
+      return Promise.resolve(false);
+    }
 
     if (!this.ctx) {
       try {
@@ -30,7 +34,7 @@ export class AudioManager {
         this.masterGain.connect(this.ctx.destination);
       } catch (e) {
         this.debug.push('ctx hata: ' + e.message);
-        return;
+        return Promise.resolve(false);
       }
     }
 
@@ -43,75 +47,117 @@ export class AudioManager {
       src.start(0);
     } catch (e) {}
 
-    const finish = () => {
-      this.unlocked = true;
-      this.debug.push('audio unlocked, state=' + this.ctx.state);
-      this._preloadGlock();
-      this._flush();
-    };
+    // İlk dokunuşta HTMLAudio'yu da ısıt
+    this._preloadGlock();
 
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().then(finish).catch(e => {
-        this.debug.push('resume hata: ' + e.message);
-        this.unlocked = true;
-      });
-    } else {
-      finish();
+    if (this.ctx.state === 'running') {
+      this.unlocked = true;
+      this.debug.push('audio unlocked, state=running');
+      this._flush();
+      return Promise.resolve(true);
     }
+
+    if (this._unlockPromise) return this._unlockPromise;
+
+    this._unlockPromise = this.ctx.resume()
+      .then(() => {
+        this.unlocked = this.ctx.state === 'running';
+        this.debug.push('audio resumed, state=' + this.ctx.state);
+        this._flush();
+        return this.unlocked;
+      })
+      .catch((e) => {
+        this.debug.push('resume hata: ' + e.message);
+        return false;
+      })
+      .finally(() => {
+        this._unlockPromise = null;
+      });
+
+    return this._unlockPromise;
   }
 
   _flush() {
-    const list = this.pending;
-    this.pending = [];
-    list.forEach(fn => { try { fn(); } catch (e) {} });
+    const list = this.pending.splice(0, this.pending.length);
+    for (const fn of list) {
+      try { fn(); } catch (e) {}
+    }
   }
 
   async _preloadGlock() {
-    if (this.glockBuffer || this.loading) return;
+    if (this.loading) return;
     this.loading = true;
 
+    const safeUrl = encodeURI(this.glockUrl);
+
     // 1) HTMLAudioElement ile yükle (en güvenilir iOS yolu)
-    try {
-      const el = new Audio(this.glockUrl);
-      el.preload = 'auto';
-      await new Promise((resolve) => {
-        let done = false;
-        const ok = () => { if (!done) { done = true; resolve(); } };
-        el.addEventListener('canplaythrough', ok, { once: true });
-        el.addEventListener('loadeddata', ok, { once: true });
-        el.addEventListener('error', ok, { once: true });
-        setTimeout(ok, 2000);
-        el.load();
-      });
-      this.glockAudioEl = el;
-      this.debug.push('glock HTMLAudio hazır');
-    } catch (e) {
-      this.debug.push('HTMLAudio hata: ' + e.message);
+    if (!this.glockAudioEl) {
+      try {
+        const el = new Audio(safeUrl);
+        el.preload = 'auto';
+        el.muted = false;
+        el.volume = this.volume;
+        await new Promise((resolve) => {
+          let done = false;
+          const ok = () => { if (!done) { done = true; resolve(); } };
+          el.addEventListener('canplaythrough', ok, { once: true });
+          el.addEventListener('loadeddata', ok, { once: true });
+          el.addEventListener('error', ok, { once: true });
+          setTimeout(ok, 2000);
+          el.load();
+        });
+        this.glockAudioEl = el;
+        this.debug.push('glock HTMLAudio hazır');
+      } catch (e) {
+        this.debug.push('HTMLAudio hata: ' + e.message);
+      }
     }
 
     // 2) Web Audio buffer da dene (daha düşük gecikme)
-    try {
-      const res = await fetch(this.glockUrl, { cache: 'force-cache' });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const arr = await res.arrayBuffer();
-      const buf = await new Promise((resolve, reject) => {
-        const p = this.ctx.decodeAudioData(arr, resolve, reject);
-        if (p && typeof p.then === 'function') p.then(resolve).catch(reject);
-      });
-      this.glockBuffer = buf;
-      this.debug.push('glock buffer hazır (' + buf.duration.toFixed(2) + 's)');
-    } catch (e) {
-      this.debug.push('decode hata: ' + e.message);
+    if (!this.glockBuffer && this.ctx) {
+      try {
+        const res = await fetch(safeUrl, { cache: 'no-cache' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const arr = await res.arrayBuffer();
+        const buf = await new Promise((resolve, reject) => {
+          const p = this.ctx.decodeAudioData(arr, resolve, reject);
+          if (p && typeof p.then === 'function') p.then(resolve).catch(reject);
+        });
+        this.glockBuffer = buf;
+        this.debug.push('glock buffer hazır (' + buf.duration.toFixed(2) + 's)');
+      } catch (e) {
+        this.debug.push('decode hata: ' + e.message);
+      }
     }
 
     this.loading = false;
   }
 
+  _ensureReadyForPlay(fallbackFn) {
+    if (this.ctx && this.ctx.state === 'running' && this.masterGain) {
+      this.unlocked = true;
+      return true;
+    }
+    if (this.pending.length < 6) {
+      this.pending.push(fallbackFn);
+    }
+    this.unlock();
+    return false;
+  }
+
   playGlock() {
-    // kilit yoksa: kilidi aç ve sıraya al
-    if (!this.unlocked || !this.ctx) {
-      this.pending.push(() => this.playGlock());
-      this.unlock();
+    if (!this._ensureReadyForPlay(() => this.playGlock())) {
+      // AudioContext henüz açılmadıysa HTMLAudio yedeğini dene
+      if (this.glockAudioEl) {
+        try {
+          const c = this.glockAudioEl.cloneNode(true);
+          c.muted = false;
+          c.volume = Math.max(0, Math.min(1, this.volume));
+          c.currentTime = 0;
+          const p = c.play();
+          if (p && p.catch) p.catch(() => {});
+        } catch (e) {}
+      }
       return;
     }
 
@@ -131,10 +177,11 @@ export class AudioManager {
       }
     }
 
-    // 2) HTMLAudio klonu (üst üste çalabilir)
+    // 2) HTMLAudio klonu
     if (this.glockAudioEl) {
       try {
         const c = this.glockAudioEl.cloneNode(true);
+        c.muted = false;
         c.volume = Math.max(0, Math.min(1, this.volume));
         c.currentTime = 0;
         const p = c.play();
@@ -148,11 +195,21 @@ export class AudioManager {
   }
 
   playAKM() {
-    if (!this.unlocked || !this.ctx) {
-      this.pending.push(() => this.playAKM());
-      this.unlock();
+    if (!this._ensureReadyForPlay(() => this.playAKM())) {
+      if (this.glockAudioEl) {
+        try {
+          const c = this.glockAudioEl.cloneNode(true);
+          c.muted = false;
+          c.volume = Math.max(0, Math.min(1, this.volume));
+          c.playbackRate = 0.75;
+          c.currentTime = 0;
+          const p = c.play();
+          if (p && p.catch) p.catch(() => {});
+        } catch (e) {}
+      }
       return;
     }
+
     if (this.glockBuffer) {
       try {
         const src = this.ctx.createBufferSource();
@@ -171,7 +228,8 @@ export class AudioManager {
     if (this.glockAudioEl) {
       try {
         const c = this.glockAudioEl.cloneNode(true);
-        c.volume = this.volume;
+        c.muted = false;
+        c.volume = Math.max(0, Math.min(1, this.volume));
         c.playbackRate = 0.75;
         c.currentTime = 0;
         const p = c.play();
@@ -183,7 +241,7 @@ export class AudioManager {
   }
 
   _playSynthetic(duration, freq) {
-    if (!this.ctx) return;
+    if (!this.ctx || !this.masterGain) return;
     try {
       const now = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
