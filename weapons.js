@@ -1,26 +1,26 @@
-// weapons.js — FPS silah sistemi (önceki Glock'a dönüş, AKM aktif)
+// weapons.js — FPS silah sistemi (yarınki sunum için kırılmayan tam sürüm)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 export const ANIM_ALIASES = {
-  akm: {
-    idle:   ['idle', 'akm_idle', 'ak_idle', 'ak47_idle', 'rifle_idle', 'rest', 'pose', 'stand'],
-    shoot:  ['shoot', 'fire', 'akm_shoot', 'ak_fire', 'ak47_shoot', 'rifle_shoot', 'attack'],
-    reload: ['reload', 'akm_reload', 'ak_reload', 'ak47_reload', 'rifle_reload'],
-    grip:   ['grip', 'ads', 'aim', 'akm_aim', 'ak47_aim'],
-    walk:   ['walk', 'akm_walk', 'walk_01'],
-    run:    ['run', 'akm_run', 'sprint', 'run_01'],
-    jump:   ['jump', 'akm_jump', 'air', 'leap']
-  },
   glock: {
-    idle:   ['idle', 'glock_idle', 'rifle_idle', 'gun_idle', 'arm_idle', 'rest', 'pose', 'stand'],
-    shoot:  ['shoot', 'fire', 'glock_shoot', 'glock_fire', 'gun_shoot', 'attack', 'shot', 'trigger'],
-    reload: ['reload', 'glock_reload', 'gun_reload', 'reload_01', 'mag'],
-    grip:   ['grip', 'ads', 'aim', 'glock_aim', 'ironsight'],
-    walk:   ['walk', 'glock_walk', 'walk_01'],
-    run:    ['run', 'glock_run', 'sprint', 'run_01'],
-    jump:   ['jump', 'glock_jump', 'air', 'leap']
+    idle:   ['idle', 'glock_idle', 'gun_idle', 'arm_idle', 'rest', 'pose', 'stand'],
+    shoot:  ['shoot', 'fire', 'glock_shoot', 'glock_fire', 'attack', 'shot', 'trigger'],
+    reload: ['reload', 'glock_reload', 'mag'],
+    grip:   ['grip', 'ads', 'aim', 'ironsight'],
+    walk:   ['walk', 'walk_01'],
+    run:    ['run', 'sprint', 'run_01'],
+    jump:   ['jump', 'air', 'leap']
+  },
+  akm: {
+    idle:   ['idle', 'akm_idle', 'ak_idle', 'rifle_idle', 'rest', 'pose', 'stand'],
+    shoot:  ['shoot', 'fire', 'akm_shoot', 'ak_fire', 'rifle_shoot', 'attack'],
+    reload: ['reload', 'akm_reload', 'rifle_reload'],
+    grip:   ['grip', 'ads', 'aim'],
+    walk:   ['walk', 'walk_01'],
+    run:    ['run', 'sprint', 'run_01'],
+    jump:   ['jump', 'air', 'leap']
   }
 };
 
@@ -36,20 +36,20 @@ export const WEAPON_CONFIG = {
     id: 'glock',
     enabled: true,
     displayName: 'Glock 19',
-    // Önceki Glock dosyan farklı adtaysa (ör. ./glock.glb) sadece burayı değiştir:
     modelFile: './glock_rig.glb',
     magSize: 12,
     fireRate: 0.16,
     damage: 25,
-    reloadTime: 1.4,
+    reloadTime: 1.3,
     adsFov: 55,
     normalFov: 75,
-    recoilPitch: 0.025,
+    recoilPitch: 0.035,
     recoilYaw: 0.012,
     sound: 'glock',
 
-    position: [0.30, -0.24, -0.45],
-    rotation: [0, Math.PI / 2, 0],
+    // Sağ-alt FPS konumu (namlu -Z yani karşıya bakar)
+    position: [0.24, -0.20, -0.48],
+    rotation: [0, 0, 0],
     scale: 1.0,
     zPush: 0.0
   },
@@ -61,21 +61,96 @@ export const WEAPON_CONFIG = {
     magSize: 30,
     fireRate: 0.11,
     damage: 32,
-    reloadTime: 2.1,
+    reloadTime: 1.9,
     adsFov: 50,
     normalFov: 75,
-    recoilPitch: 0.045,
+    recoilPitch: 0.055,
     recoilYaw: 0.02,
     sound: 'akm',
 
-    position: [0.32, -0.26, -0.52],
-    rotation: [0, Math.PI / 2, 0],
+    position: [0.27, -0.22, -0.54],
+    rotation: [0, 0, 0],
     scale: 1.0,
     zPush: 0.0
   }
 };
 
-const TARGET_LENGTH = 0.55;
+const TARGET_LENGTH = 0.48;
+
+function buildProceduralWeapon(id) {
+  const group = new THREE.Group();
+  const isAK = id === 'akm';
+
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: isAK ? 0x2b2d30 : 0x25282c,
+    metalness: 0.65,
+    roughness: 0.35
+  });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: isAK ? 0x7c4722 : 0x3b3f45,
+    metalness: 0.25,
+    roughness: 0.7
+  });
+
+  // Gövde / sürgü
+  const slide = new THREE.Mesh(
+    new THREE.BoxGeometry(isAK ? 0.075 : 0.06, isAK ? 0.09 : 0.075, isAK ? 0.56 : 0.28),
+    bodyMat
+  );
+  slide.position.set(0, 0.03, isAK ? -0.10 : -0.04);
+  group.add(slide);
+
+  // Namlu ucu
+  const barrel = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.014, 0.014, isAK ? 0.18 : 0.06, 10),
+    bodyMat
+  );
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 0.035, isAK ? -0.44 : -0.20);
+  group.add(barrel);
+
+  // Kabza
+  const grip = new THREE.Mesh(
+    new THREE.BoxGeometry(0.055, 0.16, 0.075),
+    accentMat
+  );
+  grip.position.set(0, -0.07, 0.05);
+  grip.rotation.x = 0.24;
+  group.add(grip);
+
+  // Şarjör
+  const mag = new THREE.Mesh(
+    new THREE.BoxGeometry(0.045, isAK ? 0.22 : 0.13, isAK ? 0.07 : 0.055),
+    bodyMat
+  );
+  mag.position.set(0, isAK ? -0.10 : -0.06, isAK ? -0.16 : -0.03);
+  mag.rotation.x = isAK ? 0.42 : 0.12;
+  group.add(mag);
+
+  if (isAK) {
+    // Kundak / dipçik
+    const stock = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.11, 0.26),
+      accentMat
+    );
+    stock.position.set(0, -0.01, 0.26);
+    group.add(stock);
+  }
+
+  // Namlu ateş flaşı
+  const flashMat = new THREE.MeshBasicMaterial({
+    color: 0xffb732,
+    transparent: true,
+    opacity: 0
+  });
+  const flash = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 8), flashMat);
+  flash.rotation.x = -Math.PI / 2;
+  flash.position.set(0, 0.035, isAK ? -0.58 : -0.28);
+  group.add(flash);
+  group.userData.flash = flash;
+
+  return group;
+}
 
 export class WeaponSystem {
   constructor(scene, camera, audio, collision) {
@@ -94,7 +169,11 @@ export class WeaponSystem {
       this.camera.add(this.rigRoot);
     }
 
-    this.basePos = new THREE.Vector3(0.30, -0.24, -0.45);
+    this.basePos = new THREE.Vector3(0.24, -0.20, -0.48);
+    this.recoilOffset = 0;
+    this.recoilPitch = 0;
+    this.flashTimer = 0;
+    this.reloadSpin = 0;
 
     this.isReloading = false;
     this.reloadTimer = null;
@@ -137,6 +216,8 @@ export class WeaponSystem {
     };
     this.weapons[id] = inst;
 
+    let loadedExternal = false;
+
     try {
       const gltf = await this.loader.loadAsync(encodeURI(cfg.modelFile));
       inst.gltf = gltf;
@@ -151,7 +232,6 @@ export class WeaponSystem {
           o.visible = true;
           if (o.name && seenMeshNames.has(o.name)) {
             o.visible = false;
-            this.debugLog.push(`[${id}] duplicate gizlendi: ${o.name}`);
           } else if (o.name) {
             seenMeshNames.add(o.name);
           }
@@ -172,38 +252,35 @@ export class WeaponSystem {
       const maxDim = Math.max(size.x, size.y, size.z);
       let scale = maxDim > 0.0001 ? TARGET_LENGTH / maxDim : 0.01;
       if (!isFinite(scale) || scale <= 0) scale = 0.01;
-      scale = Math.max(0.0005, Math.min(scale, 500));
-      scale *= (cfg.scale || 1.0);
+      scale = Math.max(0.0005, Math.min(scale, 500)) * (cfg.scale || 1.0);
 
       model.scale.setScalar(scale);
       model.position.set(0, 0, 0);
       model.rotation.set(0, 0, 0);
 
       inst.pivot.add(model);
-      const rot = cfg.rotation || [0, Math.PI / 2, 0];
+      const rot = cfg.rotation || [0, 0, 0];
       inst.pivot.rotation.set(rot[0], rot[1], rot[2]);
       inst.pivot.position.set(0, 0, cfg.zPush || 0);
-
       inst.root.add(inst.pivot);
       inst.model = model;
 
       inst.mixer = new THREE.AnimationMixer(model);
-
-      const clipNames = gltf.animations.map(c => c.name);
-      this.debugLog.push(`[${id}] clips: ${clipNames.join(', ') || '(yok)'}`);
-      this.debugLog.push(`[${id}] boyut: ${size.x.toFixed(2)}x${size.y.toFixed(2)}x${size.z.toFixed(2)} -> scale=${scale.toFixed(4)}`);
-
       this._mapAnimations(inst, gltf.animations, cfg.id);
-      await this._loadExtraParts(inst);
+      this.debugLog.push(`[${id}] GLB yüklendi (${gltf.animations.length} clip)`);
+      loadedExternal = true;
     } catch (e) {
-      console.warn(`[weapons] ${cfg.modelFile} yüklenemedi (${e.message})`);
-      const geo = new THREE.BoxGeometry(0.07, 0.11, 0.46);
-      const mat = new THREE.MeshStandardMaterial({ color: id === 'akm' ? 0x5c3a1a : 0x333333 });
-      const mesh = new THREE.Mesh(geo, mat);
-      inst.pivot.add(mesh);
+      this.debugLog.push(`[${id}] GLB yok/atlandı -> temiz FPS modeli`);
+    }
+
+    if (!loadedExternal) {
+      const model = buildProceduralWeapon(id);
+      inst.pivot.add(model);
+      const rot = cfg.rotation || [0, 0, 0];
+      inst.pivot.rotation.set(rot[0], rot[1], rot[2]);
+      inst.pivot.position.set(0, 0, cfg.zPush || 0);
       inst.root.add(inst.pivot);
-      inst.model = mesh;
-      this.debugLog.push(`[${id}] FALLBACK geometri`);
+      inst.model = model;
     }
 
     this.rigRoot.add(inst.root);
@@ -228,8 +305,6 @@ export class WeaponSystem {
         action.clampWhenFinished = false;
         action.loop = (slot === 'shoot' || slot === 'jump') ? THREE.LoopOnce : THREE.LoopRepeat;
         inst.actions[slot] = action;
-      } else {
-        this.debugLog.push(`[${weaponId}] '${slot}' clip yok`);
       }
     }
 
@@ -240,61 +315,10 @@ export class WeaponSystem {
     }
   }
 
-  async _loadExtraParts(inst) {
-    const parts = EXTRA_PARTS[inst.id] || [];
-    for (const part of parts) {
-      try {
-        const gltf = await this.loader.loadAsync(encodeURI(part.file));
-        const obj = gltf.scene;
-        if (inst.model) {
-          obj.scale.copy(inst.model.scale);
-          obj.rotation.copy(inst.model.rotation);
-          obj.position.copy(inst.model.position);
-        }
-        inst.pivot.add(obj);
-        inst.extraObjects.push(obj);
-        if (gltf.animations && gltf.animations.length > 0) {
-          const em = new THREE.AnimationMixer(obj);
-          gltf.animations.forEach(c => em.clipAction(c).play());
-          inst.extraMixers.push(em);
-        }
-      } catch (e) {
-        this.debugLog.push(`[${inst.id}] ekstra parça yok: ${part.file}`);
-      }
-    }
-  }
-
   equip(id) {
     if (!this.weapons[id] && WEAPON_CONFIG[id]) {
-      const cfg = WEAPON_CONFIG[id];
-      const inst = {
-        id,
-        cfg,
-        gltf: null,
-        mixer: null,
-        actions: {},
-        activeAction: null,
-        currentSlot: 'idle',
-        ammo: cfg.magSize,
-        maxAmmo: cfg.magSize,
-        root: new THREE.Group(),
-        pivot: new THREE.Group(),
-        model: null,
-        extraMixers: [],
-        extraObjects: []
-      };
-      const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.07, 0.11, 0.46),
-        new THREE.MeshStandardMaterial({ color: id === 'akm' ? 0x5c3a1a : 0x333333 })
-      );
-      inst.pivot.add(mesh);
-      inst.root.add(inst.pivot);
-      inst.model = mesh;
-      this.rigRoot.add(inst.root);
-      this.weapons[id] = inst;
       this._loadWeapon(id);
     }
-
     if (!this.weapons[id]) return;
 
     for (const key of Object.keys(this.weapons)) {
@@ -305,10 +329,13 @@ export class WeaponSystem {
     inst.root.visible = true;
 
     const cfg = inst.cfg;
-    const p = cfg.position || [0.30, -0.24, -0.45];
+    const p = cfg.position || [0.24, -0.20, -0.48];
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
+    this.recoilOffset = 0;
+    this.recoilPitch = 0;
+    this.reloadSpin = 0;
 
     if (this.reloadTimer) {
       clearTimeout(this.reloadTimer);
@@ -318,7 +345,10 @@ export class WeaponSystem {
     if (inst.mixer) inst.mixer.stopAllAction();
     inst.activeAction = null;
     inst.currentSlot = 'idle';
-    if (inst.actions.idle) this._playSlot('idle');
+    if (inst.actions.idle) {
+      inst.actions.idle.reset().play();
+      inst.activeAction = inst.actions.idle;
+    }
 
     window.__currentWeapon = id;
     if (window.__fpsUI) {
@@ -331,41 +361,7 @@ export class WeaponSystem {
     return this.currentId ? this.weapons[this.currentId] : null;
   }
 
-  _playSlot(slot, fade = 0.08) {
-    const inst = this.getCurrent();
-    if (!inst || !inst.mixer) return;
-    const act = inst.actions[slot];
-    if (!act) return;
-    if (inst.activeAction && inst.activeAction !== act) inst.activeAction.stop();
-    act.reset();
-    act.fadeIn(fade);
-    act.play();
-    inst.activeAction = act;
-    inst.currentSlot = slot;
-  }
-
-  _crossFadeTo(slot, fade = 0.08) {
-    const inst = this.getCurrent();
-    if (!inst || !inst.mixer) return;
-    const act = inst.actions[slot];
-    if (!act) return;
-    if (inst.currentSlot === slot && slot !== 'shoot' && slot !== 'jump') return;
-    if (inst.activeAction && inst.activeAction !== act) inst.activeAction.stop();
-    act.reset();
-    act.fadeIn(fade);
-    act.play();
-    inst.activeAction = act;
-    inst.currentSlot = slot;
-  }
-
-  setMovementState(state) {
-    const inst = this.getCurrent();
-    if (!inst || this.isReloading) return;
-    if (state === 'jump' && inst.actions.jump) this._crossFadeTo('jump', 0.05);
-    else if (inst.actions[state]) this._crossFadeTo(state, 0.12);
-    else if (state === 'run' && inst.actions.walk) this._crossFadeTo('walk', 0.12);
-    else if (inst.actions.idle) this._crossFadeTo('idle', 0.15);
-  }
+  setMovementState(_state) {}
 
   tryShoot(now) {
     const inst = this.getCurrent();
@@ -375,27 +371,28 @@ export class WeaponSystem {
     this.lastShot = now;
     inst.ammo--;
 
+    // Geri tepme + namlu flaşı
+    this.recoilOffset = 0.085;
+    this.recoilPitch = inst.cfg.recoilPitch * 2.4;
+    this.flashTimer = 0.055;
+
+    const flash = inst.model && inst.model.userData ? inst.model.userData.flash : null;
+    if (flash && flash.material) {
+      flash.material.opacity = 0.92;
+      flash.rotation.z = Math.random() * Math.PI * 2;
+    }
+
     const shootAct = inst.actions.shoot;
     if (shootAct && inst.mixer) {
       shootAct.loop = THREE.LoopOnce;
       shootAct.clampWhenFinished = false;
-      this._playSlot('shoot', 0.02);
-      const onFinish = (e) => {
-        if (e.action === shootAct) {
-          inst.mixer.removeEventListener('finished', onFinish);
-          shootAct.stop();
-          inst.activeAction = null;
-          inst.currentSlot = 'idle';
-          if (!this.isReloading && this.getCurrent() === inst && inst.actions.idle) {
-            this._playSlot('idle', 0.08);
-          }
-        }
-      };
-      inst.mixer.addEventListener('finished', onFinish);
+      shootAct.reset().play();
     }
 
-    if (inst.cfg.sound === 'glock') this.audio.playGlock();
-    else this.audio.playAKM();
+    if (this.audio) {
+      if (inst.cfg.sound === 'glock' && this.audio.playGlock) this.audio.playGlock();
+      else if (this.audio.playAKM) this.audio.playAKM();
+    }
     return true;
   }
 
@@ -403,35 +400,62 @@ export class WeaponSystem {
     const inst = this.getCurrent();
     if (!inst || this.isReloading || inst.ammo >= inst.maxAmmo) return;
     this.isReloading = true;
-    if (inst.actions.reload) this._playSlot('reload', 0.1);
+    this.reloadSpin = 1;
     if (this.reloadTimer) clearTimeout(this.reloadTimer);
     this.reloadTimer = setTimeout(() => {
       inst.ammo = inst.maxAmmo;
       this.reloadTimer = null;
-      if (inst.mixer) inst.mixer.stopAllAction();
-      inst.activeAction = null;
-      if (this.getCurrent() === inst) {
-        this.isReloading = false;
-        if (inst.actions.idle) this._playSlot('idle', 0.08);
-        if (window.__fpsUI) window.__fpsUI.updateAmmo(inst.ammo, inst.maxAmmo);
-      }
+      this.isReloading = false;
+      this.reloadSpin = 0;
+      if (window.__fpsUI) window.__fpsUI.updateAmmo(inst.ammo, inst.maxAmmo);
     }, inst.cfg.reloadTime * 1000);
     if (window.__fpsUI) window.__fpsUI.updateAmmo(inst.ammo, inst.maxAmmo);
   }
 
   setADS(active) {
     this.isADS = active;
-    const inst = this.getCurrent();
-    if (!inst) return;
-    if (active && inst.actions.grip) this._crossFadeTo('grip', 0.12);
-    else if (!active && !this.isReloading && inst.actions.idle) this._crossFadeTo('idle', 0.12);
   }
 
   update(dt) {
-    for (const id of Object.keys(this.weapons)) {
-      const inst = this.weapons[id];
-      if (inst.mixer) inst.mixer.update(dt);
-      for (const em of inst.extraMixers) em.update(dt);
+    const inst = this.getCurrent();
+    if (!inst) return;
+
+    if (inst.mixer) inst.mixer.update(dt);
+
+    // Geri tepme yumuşak dönüşü
+    this.recoilOffset = THREE.MathUtils.lerp(this.recoilOffset, 0, Math.min(1, dt * 18));
+    this.recoilPitch = THREE.MathUtils.lerp(this.recoilPitch, 0, Math.min(1, dt * 16));
+
+    // ADS (nişan) geçişi
+    const targetPos = this.basePos.clone();
+    if (this.isADS) {
+      targetPos.x = 0.0;
+      targetPos.y = -0.13;
+      targetPos.z = -0.38;
+    }
+    targetPos.z += this.recoilOffset;
+
+    this.rigRoot.position.lerp(targetPos, Math.min(1, dt * 16));
+
+    // Şarjör değiştirme eğimi
+    if (this.isReloading) {
+      this.reloadSpin = THREE.MathUtils.lerp(this.reloadSpin, 1, Math.min(1, dt * 8));
+    } else {
+      this.reloadSpin = THREE.MathUtils.lerp(this.reloadSpin, 0, Math.min(1, dt * 10));
+    }
+
+    inst.pivot.rotation.x = this.recoilPitch - this.reloadSpin * 0.55;
+    inst.pivot.rotation.z = this.reloadSpin * 0.35;
+
+    // Namlu flaşı sönümü
+    const flash = inst.model && inst.model.userData ? inst.model.userData.flash : null;
+    if (flash && flash.material) {
+      if (this.flashTimer > 0) {
+        this.flashTimer = Math.max(0, this.flashTimer - dt);
+        flash.material.opacity = (this.flashTimer / 0.055) * 0.92;
+      } else {
+        flash.material.opacity = 0;
+      }
     }
   }
 
@@ -442,13 +466,6 @@ export class WeaponSystem {
       new THREE.MeshStandardMaterial({ color: id === 'akm' ? 0x5c3a1a : 0x2b2b2b, metalness: 0.6, roughness: 0.4 })
     );
     group.add(box);
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.35, 0.45, 24),
-      new THREE.MeshBasicMaterial({ color: 0xffcc00, side: THREE.DoubleSide, transparent: true, opacity: 0.6 })
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = -0.25;
-    group.add(ring);
     group.position.copy(position);
     group.position.y = position.y + 0.4;
     this.pickupGroup.add(group);
