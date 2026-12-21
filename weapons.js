@@ -1,4 +1,4 @@
-// weapons.js — FPS silah sistemi (derece bazlı tek eksen kilidi, şarjör/ateş/ADS/AKM tam)
+// weapons.js — FPS silah sistemi (quaternion yön kilidi + şarjör/ateş/ADS/AKM tam)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -46,8 +46,8 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.015,
     sound: 'glock',
     position: [0.22, -0.20, -0.48],
-    // 0'da sana bakmıştı; 180'de sağa gittiyse 90 veya 270 dene
-    yawDeg: 90,
+    // Modelin kendi quaternion/euler düzeltmesi (derece)
+    rotEulerDeg: [0, 0, 0],
     scale: 1.0,
     zPush: 0.0
   },
@@ -67,7 +67,7 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.024,
     sound: 'akm',
     position: [0.25, -0.22, -0.54],
-    yawDeg: 90,
+    rotEulerDeg: [0, 0, 0],
     scale: 1.0,
     zPush: 0.0
   }
@@ -152,6 +152,7 @@ export class WeaponSystem {
     this.scene.add(this.pickupGroup);
 
     window.__fpsWeaponSystem = this;
+    window.__fixYaw = () => this.cycleYaw();
   }
 
   _ensureCameraAttachment() {
@@ -160,19 +161,26 @@ export class WeaponSystem {
     }
   }
 
+  _applyEulerToOrient(inst, degArr) {
+    const [rx, ry, rz] = degArr || [0, 0, 0];
+    const euler = new THREE.Euler(degToRad(rx), degToRad(ry), degToRad(rz), 'YXZ');
+    inst.orientGroup.quaternion.setFromEuler(euler);
+  }
+
   setYawDeg(deg, id = this.currentId) {
     if (!id || !this.weapons[id]) return;
     const norm = ((deg % 360) + 360) % 360;
-    WEAPON_CONFIG[id].yawDeg = norm;
-    const inst = this.weapons[id];
-    inst.orientGroup.rotation.set(0, degToRad(norm), 0);
+    const cfg = WEAPON_CONFIG[id];
+    const prev = cfg.rotEulerDeg || [0, 0, 0];
+    cfg.rotEulerDeg = [prev[0], norm, prev[2]];
+    this._applyEulerToOrient(this.weapons[id], cfg.rotEulerDeg);
     this.debugLog.push(`[${id}] yawDeg=${norm}`);
     return norm;
   }
 
   cycleYaw(id = this.currentId) {
     if (!id || !this.weapons[id]) return 0;
-    const cur = ((WEAPON_CONFIG[id].yawDeg ?? 0) % 360 + 360) % 360;
+    const cur = ((WEAPON_CONFIG[id].rotEulerDeg?.[1] ?? 0) % 360 + 360) % 360;
     const idx = DEG_STEPS.indexOf(cur);
     const next = DEG_STEPS[(idx + 1) % DEG_STEPS.length];
     return this.setYawDeg(next, id);
@@ -227,8 +235,7 @@ export class WeaponSystem {
     this.weapons[id] = inst;
 
     const loaded = await this._tryLoadGLTF([cfg.modelFile, ...(cfg.fallbackFiles || [])]);
-    const yaw = degToRad(cfg.yawDeg ?? 0);
-    inst.orientGroup.rotation.set(0, yaw, 0);
+    this._applyEulerToOrient(inst, cfg.rotEulerDeg);
 
     if (loaded) {
       const { gltf, file } = loaded;
@@ -260,7 +267,7 @@ export class WeaponSystem {
       inst.model = model;
       inst.mixer = new THREE.AnimationMixer(model);
       this._mapAnimations(inst, gltf.animations, id);
-      this.debugLog.push(`[${id}] ${file} | yawDeg=${cfg.yawDeg ?? 0}`);
+      this.debugLog.push(`[${id}] ${file} | euler=${cfg.rotEulerDeg.join(',')}`);
     } else {
       const model = buildProceduralWeapon(id);
       inst.pivot.add(model);
@@ -316,7 +323,7 @@ export class WeaponSystem {
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
-    inst.orientGroup.rotation.set(0, degToRad(cfg.yawDeg ?? 0), 0);
+    this._applyEulerToOrient(inst, cfg.rotEulerDeg);
     inst.pivot.rotation.set(0, 0, 0);
 
     this.isReloading = false;
