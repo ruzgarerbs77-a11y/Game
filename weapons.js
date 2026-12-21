@@ -28,7 +28,7 @@ export const SLOT_NAMES = ['idle', 'shoot', 'reload', 'grip', 'walk', 'run', 'ju
 export const EXTRA_PARTS = { akm: [], glock: [] };
 
 const DEG_STEPS = [0, 90, 180, 270];
-const STORAGE_KEY = 'fps_yaw_deg_v7';
+const STORAGE_KEY = 'fps_yaw_deg_v8'; // eski 180 kaydını devre dışı bırakmak için v8
 
 function loadSavedYaw() {
   try {
@@ -62,7 +62,7 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.015,
     sound: 'glock',
     position: [0.22, -0.20, -0.48],
-    yawDeg: 180,
+    yawDeg: 0,              // ✅ karşıya (-Z) bakar
     scale: 1.0,
     zPush: 0.0
   },
@@ -82,7 +82,7 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.024,
     sound: 'akm',
     position: [0.25, -0.22, -0.54],
-    yawDeg: 180,
+    yawDeg: 0,              // ✅ karşıya (-Z) bakar
     scale: 1.0,
     zPush: 0.0
   }
@@ -208,9 +208,9 @@ export class WeaponSystem {
   }
 
   getYawDeg(id = this.currentId) {
-    if (!id) return 180;
+    if (!id) return 0;
     if (typeof this.savedYaw[id] === 'number') return this.savedYaw[id];
-    return WEAPON_CONFIG[id]?.yawDeg ?? 180;
+    return WEAPON_CONFIG[id]?.yawDeg ?? 0;
   }
 
   _forceYawOnInstance(inst, deg) {
@@ -221,7 +221,7 @@ export class WeaponSystem {
   }
 
   setYawDeg(deg, id = this.currentId) {
-    if (!id || !this.weapons[id]) return 180;
+    if (!id || !this.weapons[id]) return 0;
     const norm = ((deg % 360) + 360) % 360;
     this.savedYaw[id] = norm;
     saveYaw(this.savedYaw);
