@@ -124,8 +124,8 @@
   </div>
 </div>
 <script type="module">
-  // main.js'i yükle; hata olursa ekranda net göster
-  import('./main.js').catch((err) => {
+  const ver = new URLSearchParams(location.search).get('v') || Date.now();
+  import(`./main.js?v=${encodeURIComponent(ver)}`).catch((err) => {
     const banner = document.getElementById('error-banner');
     const text = document.getElementById('error-text');
     if (banner && text) {
