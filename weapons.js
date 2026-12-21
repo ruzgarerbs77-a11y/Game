@@ -1,4 +1,4 @@
-// weapons.js — FPS silah sistemi (AKM aktif, animasyon kilidi yok, karşıya bakış)
+// weapons.js — FPS silah sistemi (silah kadrajda, FOV uyumlu)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -9,9 +9,9 @@ export const ANIM_ALIASES = {
     shoot:  ['shoot', 'fire', 'akm_shoot', 'ak_fire', 'ak47_shoot', 'rifle_shoot', 'attack'],
     reload: ['reload', 'akm_reload', 'ak_reload', 'ak47_reload', 'rifle_reload'],
     grip:   ['grip', 'ads', 'aim', 'akm_aim', 'ak47_aim'],
-    walk:   ['walk', 'akm_walk', 'ak_walk', 'walk_01'],
-    run:    ['run', 'akm_run', 'ak_run', 'sprint', 'run_01'],
-    jump:   ['jump', 'akm_jump', 'ak_jump', 'air', 'leap']
+    walk:   ['walk', 'akm_walk', 'walk_01'],
+    run:    ['run', 'akm_run', 'sprint', 'run_01'],
+    jump:   ['jump', 'akm_jump', 'air', 'leap']
   },
   glock: {
     idle:   ['idle', 'glock_idle', 'rifle_idle', 'gun_idle', 'arm_idle', 'rest', 'pose', 'stand'],
@@ -32,26 +32,6 @@ export const EXTRA_PARTS = {
 };
 
 export const WEAPON_CONFIG = {
-  akm: {
-    id: 'akm',
-    enabled: true,
-    displayName: 'AKM',
-    modelFile: './akm_rig.glb',
-    magSize: 30,
-    fireRate: 0.11,
-    damage: 32,
-    reloadTime: 2.1,
-    adsFov: 50,
-    normalFov: 75,
-    recoilPitch: 0.045,
-    recoilYaw: 0.02,
-    sound: 'akm',
-
-    position: [0.35, -0.27, -0.58],
-    rotation: [0, -Math.PI / 2, 0],
-    scale: 0.9,
-    zPush: 0.0
-  },
   glock: {
     id: 'glock',
     enabled: true,
@@ -67,14 +47,35 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.012,
     sound: 'glock',
 
-    position: [0.34, -0.26, -0.56],
-    rotation: [0, -Math.PI / 2, 0],
-    scale: 0.85,
+    // Kadrajın içine net oturan FPS konumu
+    position: [0.22, -0.18, -0.45],
+    rotation: [0, Math.PI, 0],
+    scale: 1.0,
+    zPush: 0.0
+  },
+  akm: {
+    id: 'akm',
+    enabled: true,
+    displayName: 'AKM',
+    modelFile: './akm_rig.glb',
+    magSize: 30,
+    fireRate: 0.11,
+    damage: 32,
+    reloadTime: 2.1,
+    adsFov: 50,
+    normalFov: 75,
+    recoilPitch: 0.045,
+    recoilYaw: 0.02,
+    sound: 'akm',
+
+    position: [0.25, -0.20, -0.50],
+    rotation: [0, Math.PI, 0],
+    scale: 1.0,
     zPush: 0.0
   }
 };
 
-const TARGET_LENGTH = 0.46;
+const TARGET_LENGTH = 0.52;
 
 export class WeaponSystem {
   constructor(scene, camera, audio, collision) {
@@ -93,7 +94,7 @@ export class WeaponSystem {
       this.camera.add(this.rigRoot);
     }
 
-    this.basePos = new THREE.Vector3(0.35, -0.27, -0.58);
+    this.basePos = new THREE.Vector3(0.22, -0.18, -0.45);
 
     this.isReloading = false;
     this.reloadTimer = null;
@@ -147,6 +148,7 @@ export class WeaponSystem {
           o.frustumCulled = false;
           o.castShadow = false;
           o.receiveShadow = false;
+          o.visible = true;
           if (o.name && seenMeshNames.has(o.name)) {
             o.visible = false;
             this.debugLog.push(`[${id}] duplicate gizlendi: ${o.name}`);
@@ -178,7 +180,7 @@ export class WeaponSystem {
       model.rotation.set(0, 0, 0);
 
       inst.pivot.add(model);
-      const rot = cfg.rotation || [0, 0, 0];
+      const rot = cfg.rotation || [0, Math.PI, 0];
       inst.pivot.rotation.set(rot[0], rot[1], rot[2]);
       inst.pivot.position.set(0, 0, cfg.zPush || 0);
 
@@ -231,7 +233,6 @@ export class WeaponSystem {
       }
     }
 
-    // Sadece gerçek idle varsa oynat; yoksa sahnede kendi duruşunda kalsın
     if (inst.actions.idle) {
       inst.actions.idle.play();
       inst.activeAction = inst.actions.idle;
@@ -304,7 +305,7 @@ export class WeaponSystem {
     inst.root.visible = true;
 
     const cfg = inst.cfg;
-    const p = cfg.position || [0.34, -0.26, -0.56];
+    const p = cfg.position || [0.22, -0.18, -0.45];
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
