@@ -1,4 +1,4 @@
-// weapons.js — FPS silah sistemi (tam kod, AKM aktif + Glock 19 dengeli boyut)
+// weapons.js — FPS silah sistemi (idle/shoot ayrımı, karşıya bakış, AKM aktif)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -47,9 +47,9 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.012,
     sound: 'glock',
 
-    position: [0.34, -0.26, -0.56],
-    rotation: [0, Math.PI / 2, 0],
-    scale: 0.85,
+    position: [0.34, -0.25, -0.58],
+    rotation: [0, Math.PI, 0],
+    scale: 0.78,
     zPush: 0.0
   },
   akm: {
@@ -67,14 +67,14 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.02,
     sound: 'akm',
 
-    position: [0.36, -0.28, -0.60],
-    rotation: [0, Math.PI / 2, 0],
-    scale: 0.9,
+    position: [0.36, -0.27, -0.60],
+    rotation: [0, Math.PI, 0],
+    scale: 0.85,
     zPush: 0.0
   }
 };
 
-const TARGET_LENGTH = 0.50;
+const TARGET_LENGTH = 0.44;
 
 export class WeaponSystem {
   constructor(scene, camera, audio, collision) {
@@ -93,7 +93,7 @@ export class WeaponSystem {
       this.camera.add(this.rigRoot);
     }
 
-    this.basePos = new THREE.Vector3(0.34, -0.26, -0.56);
+    this.basePos = new THREE.Vector3(0.34, -0.25, -0.58);
 
     this.isReloading = false;
     this.reloadTimer = null;
@@ -178,7 +178,7 @@ export class WeaponSystem {
       model.rotation.set(0, 0, 0);
 
       inst.pivot.add(model);
-      const rot = cfg.rotation || [0, 0, 0];
+      const rot = cfg.rotation || [0, Math.PI, 0];
       inst.pivot.rotation.set(rot[0], rot[1], rot[2]);
       inst.pivot.position.set(0, 0, cfg.zPush || 0);
 
@@ -235,14 +235,19 @@ export class WeaponSystem {
       inst.actions.idle.play();
       inst.activeAction = inst.actions.idle;
       inst.currentSlot = 'idle';
-    } else if (animations.length > 0) {
-      const fallbackAction = inst.mixer.clipAction(animations[0]);
-      fallbackAction.enabled = true;
-      fallbackAction.loop = THREE.LoopRepeat;
-      fallbackAction.play();
-      inst.actions.idle = fallbackAction;
-      inst.activeAction = fallbackAction;
+    } else if (inst.actions.shoot) {
+      // Shoot klibini bekleme pozu olarak ilk karede kilitle (sürekli ateş animasyonunu önler)
+      const poseAction = inst.mixer.clipAction(inst.actions.shoot.getClip());
+      poseAction.enabled = true;
+      poseAction.loop = THREE.LoopOnce;
+      poseAction.clampWhenFinished = true;
+      poseAction.paused = true;
+      poseAction.time = 0.001;
+      poseAction.play();
+      inst.actions.idle = poseAction;
+      inst.activeAction = poseAction;
       inst.currentSlot = 'idle';
+      inst.mixer.update(0.001);
     }
   }
 
@@ -271,7 +276,6 @@ export class WeaponSystem {
   }
 
   equip(id) {
-    // Config'de varsa ama henüz yüklenmediyse (örneğin geç açıldıysa) fallback instance oluştur
     if (!this.weapons[id] && WEAPON_CONFIG[id]) {
       const cfg = WEAPON_CONFIG[id];
       const inst = {
@@ -312,7 +316,7 @@ export class WeaponSystem {
     inst.root.visible = true;
 
     const cfg = inst.cfg;
-    const p = cfg.position || [0.34, -0.26, -0.56];
+    const p = cfg.position || [0.34, -0.25, -0.58];
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
@@ -341,7 +345,10 @@ export class WeaponSystem {
     const act = inst.actions[slot] || inst.actions.idle;
     if (!act) return;
     if (inst.activeAction && inst.activeAction !== act) inst.activeAction.fadeOut(fade);
-    act.reset(); act.fadeIn(fade); act.play();
+    act.paused = false;
+    act.reset();
+    act.fadeIn(fade);
+    act.play();
     inst.activeAction = act;
     inst.currentSlot = slot;
   }
@@ -353,7 +360,10 @@ export class WeaponSystem {
     if (!act) return;
     if (inst.currentSlot === slot && slot !== 'shoot' && slot !== 'jump') return;
     if (inst.activeAction && inst.activeAction !== act) inst.activeAction.fadeOut(fade);
-    act.reset(); act.fadeIn(fade); act.play();
+    act.paused = false;
+    act.reset();
+    act.fadeIn(fade);
+    act.play();
     inst.activeAction = act;
     inst.currentSlot = slot;
   }
@@ -379,6 +389,7 @@ export class WeaponSystem {
     if (shootAct) {
       shootAct.loop = THREE.LoopOnce;
       shootAct.clampWhenFinished = true;
+      shootAct.paused = false;
       this._playSlot('shoot', 0.02);
       const onFinish = (e) => {
         if (e.action === shootAct) {
