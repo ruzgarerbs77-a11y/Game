@@ -1,4 +1,4 @@
-// weapons.js — FPS silah sistemi (yaw=0.00 takılmasını bitiren tam sürüm)
+// weapons.js — Tam sürüm (tek yön kilidi, şarjör/ateş/ADS/AKM + Glock)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -278,7 +278,7 @@ export class WeaponSystem {
       const model = buildProceduralWeapon(id);
       inst.pivot.add(model);
       inst.model = model;
-      this.debugLog.push(`[${id}] procedural model`);
+      this.debugLog.push(`[${id}] procedural model | euler=${cfg.rotEulerDeg.join(',')}`);
     }
 
     const magProxy = buildMagProxy();
