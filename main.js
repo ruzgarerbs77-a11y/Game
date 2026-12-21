@@ -18,7 +18,7 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.3);
 sun.position.set(15, 30, 10);
 scene.add(sun);
 
-// Harita
+// Harita (Eski map.glb)
 const loader = new GLTFLoader();
 loader.load('./map.glb', (gltf) => {
   scene.add(gltf.scene);
@@ -45,9 +45,15 @@ camera.position.copy(player.position);
 const weaponSystem = new WeaponSystem(scene, camera);
 weaponSystem.loadAll().then(() => weaponSystem.equip('glock'));
 
-// Giriş
+// Giriş (Klavye)
 const keys = {};
-window.addEventListener('keydown', (e) => keys[e.code] = true);
+window.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+  if (e.code === 'Digit1') weaponSystem.equip('glock');
+  if (e.code === 'Digit2') weaponSystem.equip('akm');
+  if (e.code === 'KeyR') weaponSystem.reload();
+  if (e.key === 'k' || e.key === 'K') weaponSystem.cycleYaw();
+});
 window.addEventListener('keyup', (e) => keys[e.code] = false);
 
 renderer.domElement.addEventListener('click', () => {
@@ -81,81 +87,70 @@ document.addEventListener('mouseup', (e) => {
   }
 });
 
-// Dokunmatik butonlar (Joystick ve ATEŞ)
-function bindTouchButtons() {
-  const fireBtn = document.querySelector('#btn-fire, #fire-btn, [data-action="fire"], .ates-btn');
-  if (fireBtn && !fireBtn.dataset.bound) {
-    fireBtn.dataset.bound = '1';
-    fireBtn.addEventListener('touchstart', (e) => {
-      e.preventDefault();
-      weaponSystem.tryShoot(performance.now() / 1000);
-    });
-  }
-  const reloadBtn = document.querySelector('#btn-reload, #reload-btn, [data-action="reload"], .sarjor-btn');
-  if (reloadBtn && !reloadBtn.dataset.bound) {
-    reloadBtn.dataset.bound = '1';
-    reloadBtn.addEventListener('click', () => weaponSystem.reload());
-  }
-  const adsBtn = document.querySelector('#btn-ads, #ads-btn, [data-action="ads"], .ads-btn');
-  if (adsBtn && !adsBtn.dataset.bound) {
-    adsBtn.dataset.bound = '1';
-    adsBtn.addEventListener('touchstart', (e) => {
-      e.preventDefault();
-      weaponSystem.setADS(true);
-      camera.fov = weaponSystem.getCurrent()?.cfg.adsFov || 60;
-      camera.updateProjectionMatrix();
-    });
-    adsBtn.addEventListener('touchend', (e) => {
-      e.preventDefault();
-      weaponSystem.setADS(false);
-      camera.fov = weaponSystem.getCurrent()?.cfg.normalFov || 75;
-      camera.updateProjectionMatrix();
-    });
-  }
+// Dokunmatik butonlar (ID ile bağlı)
+const btnFire = document.getElementById('btn-fire');
+if (btnFire) btnFire.addEventListener('touchstart', (e) => { e.preventDefault(); weaponSystem.tryShoot(performance.now() / 1000); });
+const btnReload = document.getElementById('btn-reload');
+if (btnReload) btnReload.addEventListener('click', () => weaponSystem.reload());
+const btnAds = document.getElementById('btn-ads');
+if (btnAds) {
+  btnAds.addEventListener('touchstart', (e) => { e.preventDefault(); weaponSystem.setADS(true); camera.fov = weaponSystem.getCurrent()?.cfg.adsFov || 60; camera.updateProjectionMatrix(); });
+  btnAds.addEventListener('touchend', (e) => { e.preventDefault(); weaponSystem.setADS(false); camera.fov = weaponSystem.getCurrent()?.cfg.normalFov || 75; camera.updateProjectionMatrix(); });
 }
-setTimeout(bindTouchButtons, 1000);
-setTimeout(bindTouchButtons, 2000);
+
+// Joystick
+const joyZone = document.getElementById('joystick-zone');
+const joyKnob = document.getElementById('joystick-knob');
+const joystick = { x: 0, y: 0, active: false, id: null, startX: 0, startY: 0 };
+
+if (joyZone && joyKnob) {
+  joyZone.addEventListener('touchstart', (e) => {
+    const t = e.changedTouches[0];
+    joystick.active = true; joystick.id = t.identifier; joystick.startX = t.clientX; joystick.startY = t.clientY;
+  });
+  window.addEventListener('touchmove', (e) => {
+    if (!joystick.active) return;
+    for (const t of e.changedTouches) {
+      if (t.identifier === joystick.id) {
+        const dx = t.clientX - joystick.startX;
+        const dy = t.clientY - joystick.startY;
+        const max = 50;
+        const len = Math.min(Math.sqrt(dx*dx+dy*dy), max);
+        const angle = Math.atan2(dy, dx);
+        joystick.x = Math.cos(angle) * (len / max);
+        joystick.y = Math.sin(angle) * (len / max);
+        joyKnob.style.transform = `translate(${Math.cos(angle)*len}px, ${Math.sin(angle)*len}px)`;
+      }
+    }
+  });
+  window.addEventListener('touchend', (e) => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === joystick.id) {
+        joystick.active = false; joystick.x = 0; joystick.y = 0;
+        joyKnob.style.transform = 'translate(0px, 0px)';
+      }
+    }
+  });
+}
 
 function updatePlayer(dt) {
   const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
 
   let move = new THREE.Vector3();
-  let isSprinting = false;
-
   if (keys['KeyW'] || keys['ArrowUp']) move.add(forward);
   if (keys['KeyS'] || keys['ArrowDown']) move.sub(forward);
   if (keys['KeyA'] || keys['ArrowLeft']) move.sub(right);
   if (keys['KeyD'] || keys['ArrowRight']) move.add(right);
-  if (keys['ShiftLeft'] || keys['ShiftRight']) isSprinting = true;
 
-  const joy = window.__joystick;
-  if (joy && (Math.abs(joy.x) > 0.1 || Math.abs(joy.y) > 0.1)) {
-    move.add(forward.clone().multiplyScalar(-joy.y));
-    move.add(right.clone().multiplyScalar(joy.x));
+  if (Math.abs(joystick.x) > 0.1 || Math.abs(joystick.y) > 0.1) {
+    move.add(forward.clone().multiplyScalar(-joystick.y));
+    move.add(right.clone().multiplyScalar(joystick.x));
   }
-
-  const speed = isSprinting ? player.sprintSpeed : player.speed;
 
   if (move.lengthSq() > 0) {
     move.normalize();
-    player.position.addScaledVector(move, speed * dt);
-  }
-
-  if ((keys['Space'] || window.__jumpPressed) && player.onGround) {
-    player.velocity.y = 6.0;
-    player.onGround = false;
-    window.__jumpPressed = false;
-  }
-
-  if (!player.onGround) {
-    player.velocity.y -= 16 * dt;
-    player.position.y += player.velocity.y * dt;
-    if (player.position.y <= player.height) {
-      player.position.y = player.height;
-      player.velocity.y = 0;
-      player.onGround = true;
-    }
+    player.position.addScaledVector(move, player.speed * dt);
   }
 
   camera.position.copy(player.position);
