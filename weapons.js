@@ -1,192 +1,252 @@
-// weapons.js — Telefonsuz, sesli, silah görünürlüğü garantili tam sürüm
+// npc-bloom.js — NPC sistemi + kan partikülleri + hasar
 
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-export const WEAPON_CONFIG = {
-  glock: {
-    id: 'glock', displayName: 'Glock 19',
-    modelFile: './glock_rig.glb',
-    fallbackFiles: ['./Game/glock_rig.glb', './glock.glb'],
-    magSize: 12, fireRate: 0.16, reloadTime: 1.5,
-    adsFov: 60, normalFov: 75, recoilPitch: 0.05, recoilKick: 0.08,
-    position: [0.25, -0.22, -0.60],
-    scale: 0.30,
-    modelRot: { x: 0, y: 0, z: 0 },
-    sound: 'glock'
-  },
-  akm: {
-    id: 'akm', displayName: 'AKM',
-    modelFile: './akm_rig.glb',
-    fallbackFiles: ['./Game/akm_rig.glb', './akm.glb'],
-    magSize: 30, fireRate: 0.11, reloadTime: 2.05,
-    adsFov: 55, normalFov: 75, recoilPitch: 0.07, recoilKick: 0.10,
-    position: [0.28, -0.24, -0.65],
-    scale: 0.35,
-    modelRot: { x: 0, y: 0, z: 0 },
-    sound: 'akm'
-  }
-};
+export class NPCSystem {
+  constructor(scene, camera, collision, weapons) {
+    this.scene = scene;
+    this.camera = camera;
+    this.collision = collision;
+    this.weapons = weapons;
 
-const DEG_STEPS = [0, 90, 180, 270];
-const STORAGE_KEY = 'fps_yaw_clean_v3';
+    this.npcs = [];
+    this.bloodParticles = [];
+    this.bloodGroup = new THREE.Group();
+    this.scene.add(this.bloodGroup);
 
-function loadSavedYaw() { try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; } catch (e) { return {}; } }
-function saveYaw(map) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(map)); } catch (e) {} }
+    this.spawnTimer = 0;
+    this.maxNPCs = 6;
+    this.score = 0;
 
-class SafeAudio {
-  constructor() { this.ctx = null; this.ready = false; }
-  _ensure() {
-    if (this.ready) return;
-    try { const AC = window.AudioContext || window.webkitAudioContext; if (AC) { this.ctx = new AC(); this.ready = true; } } catch (e) {}
-  }
-  _playBurst(freq, dur, gainVal = 0.15) {
-    this._ensure(); if (!this.ctx) return;
-    try {
-      const t = this.ctx.currentTime;
-      const osc = this.ctx.createOscillator(); const gain = this.ctx.createGain();
-      osc.type = 'square'; osc.frequency.setValueAtTime(freq, t);
-      osc.frequency.exponentialRampToValueAtTime(freq * 0.3, t + dur);
-      gain.gain.setValueAtTime(gainVal, t); gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
-      osc.connect(gain); gain.connect(this.ctx.destination); osc.start(t); osc.stop(t + dur);
-    } catch (e) {}
-  }
-  playGlock() { this._playBurst(420, 0.08, 0.12); }
-  playAKM() { this._playBurst(260, 0.14, 0.18); }
-}
-
-export class WeaponSystem {
-  constructor(scene, camera) {
-    this.scene = scene; this.camera = camera;
-    this.loader = new GLTFLoader();
-    this.weapons = {}; this.currentId = null;
-    this.savedYaw = loadSavedYaw();
-    this.audio = new SafeAudio();
-
-    this.rigRoot = new THREE.Group();
-    this.camera.add(this.rigRoot);
-
-    this.basePos = new THREE.Vector3(0.25, -0.22, -0.60);
-    this.recoilOffset = 0; this.recoilPitch = 0;
-    this.isReloading = false; this.isADS = false; this.lastShot = 0;
-
-    window.addEventListener('keydown', (e) => {
-      if (e.key === 'k' || e.key === 'K') this.cycleYaw();
-      if (e.code === 'KeyR') this.reload();
-      if (e.code === 'Digit1') this.equip('glock');
-      if (e.code === 'Digit2') this.equip('akm');
-    });
+    // Kan damlası geometrisi (tekrar kullanılır)
+    this.bloodGeo = new THREE.SphereGeometry(0.035, 4, 4);
   }
 
-  getYawDeg(id = this.currentId) {
-    if (!id) return 0;
-    return typeof this.savedYaw[id] === 'number' ? this.savedYaw[id] : 0;
-  }
+  // Düşük poligonlu NPC oluştur
+  createNPC(position) {
+    const group = new THREE.Group();
 
-  setYawDeg(deg, id = this.currentId) {
-    if (!id || !this.weapons[id]) return;
-    const norm = ((deg % 360) + 360) % 360;
-    this.savedYaw[id] = norm; saveYaw(this.savedYaw);
-    this._forceYaw(this.weapons[id], norm);
-  }
+    // Gövde
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x8b3a2a, roughness: 0.8 });
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.55, 4, 8), bodyMat);
+    body.position.y = 0.6;
+    group.add(body);
 
-  cycleYaw(id = this.currentId) {
-    const cur = this.getYawDeg(id);
-    const next = DEG_STEPS[(DEG_STEPS.indexOf(cur) + 1) % DEG_STEPS.length];
-    this.setYawDeg(next, id);
-  }
+    // Kafa
+    const headMat = new THREE.MeshStandardMaterial({ color: 0xc9a27a, roughness: 0.9 });
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 8, 8), headMat);
+    head.position.y = 1.15;
+    group.add(head);
 
-  _forceYaw(inst, deg) {
-    if (!inst || !inst.orientGroup) return;
-    const rad = (deg * Math.PI) / 180;
-    inst.orientGroup.rotation.set(0, rad, 0);
-  }
+    // Bacaklar
+    const legMat = new THREE.MeshStandardMaterial({ color: 0x2b2f38, roughness: 0.9 });
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.55, 0.12), legMat);
+    legL.position.set(-0.1, 0.28, 0);
+    group.add(legL);
+    const legR = legL.clone();
+    legR.position.x = 0.1;
+    group.add(legR);
 
-  async loadAll() {
-    for (const id of Object.keys(WEAPON_CONFIG)) await this._loadWeapon(id);
-  }
+    // Kollar
+    const armL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.45, 0.1), bodyMat);
+    armL.position.set(-0.28, 0.7, 0);
+    group.add(armL);
+    const armR = armL.clone();
+    armR.position.x = 0.28;
+    group.add(armR);
 
-  async _loadWeapon(id) {
-    const cfg = WEAPON_CONFIG[id];
-    const inst = {
-      id, cfg, ammo: cfg.magSize, maxAmmo: cfg.magSize,
-      root: new THREE.Group(), orientGroup: new THREE.Group(), pivot: new THREE.Group(), model: null
+    group.position.copy(position);
+    group.position.y = 0;
+
+    const npc = {
+      object: group,
+      hp: 100,
+      maxHp: 100,
+      speed: 1.4 + Math.random() * 0.8,
+      attackCooldown: 0,
+      dead: false,
+      deathTimer: 0,
+      body,
+      head,
+      legL, legR, armL, armR,
+      walkPhase: Math.random() * Math.PI * 2
     };
-    inst.orientGroup.add(inst.pivot); inst.root.add(inst.orientGroup);
-    this.weapons[id] = inst;
 
-    for (const f of [cfg.modelFile, ...(cfg.fallbackFiles || [])]) {
-      try {
-        const gltf = await this.loader.loadAsync(encodeURI(f));
-        if (gltf && gltf.scene) {
-          const model = gltf.scene;
-          model.traverse(o => { if (o.isMesh || o.isSkinnedMesh) o.frustumCulled = false; });
-          model.updateMatrixWorld(true);
-          const box = new THREE.Box3().setFromObject(model);
-          const size = box.getSize(new THREE.Vector3());
-          const maxDim = Math.max(size.x, size.y, size.z);
-          let scale = (maxDim > 0.0001 ? 1.0 / maxDim : 0.01) * cfg.scale;
-          model.scale.setScalar(scale);
-          model.rotation.set(cfg.modelRot.x, cfg.modelRot.y, cfg.modelRot.z);
-          inst.pivot.add(model); inst.model = model;
-          break;
-        }
-      } catch (e) {}
+    group.userData.npc = npc;
+    group.traverse(o => { if (o.isMesh) o.userData.npc = npc; });
+
+    this.scene.add(group);
+    this.npcs.push(npc);
+    return npc;
+  }
+
+  spawnWave(playerPos) {
+    if (this.npcs.filter(n => !n.dead).length >= this.maxNPCs) return;
+
+    // Oyuncunun etrafında rastgele uzakta doğur
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 14 + Math.random() * 8;
+    const pos = new THREE.Vector3(
+      playerPos.x + Math.cos(angle) * dist,
+      0,
+      playerPos.z + Math.sin(angle) * dist
+    );
+    this.createNPC(pos);
+  }
+
+  // Kan efekti: NPC'nin vurulduğu noktadan partikül saç
+  spawnBlood(pos, direction) {
+    for (let i = 0; i < 10; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xaa0000,
+        transparent: true,
+        opacity: 0.95
+      });
+      const drop = new THREE.Mesh(this.bloodGeo, mat);
+      drop.position.copy(pos);
+
+      const vel = new THREE.Vector3(
+        direction.x * 2 + (Math.random() - 0.5) * 2,
+        Math.random() * 2.5 + 0.5,
+        direction.z * 2 + (Math.random() - 0.5) * 2
+      );
+
+      this.bloodGroup.add(drop);
+      this.bloodParticles.push({
+        mesh: drop,
+        vel,
+        life: 0.7 + Math.random() * 0.4,
+        maxLife: 1.0
+      });
     }
-    this.rigRoot.add(inst.root);
-    inst.root.visible = false;
-    this._forceYaw(inst, this.getYawDeg(id));
   }
 
-  equip(id) {
-    if (!this.weapons[id]) return;
-    for (const k of Object.keys(this.weapons)) this.weapons[k].root.visible = false;
-    this.currentId = id;
-    const inst = this.weapons[id];
-    inst.root.visible = true;
-    const p = inst.cfg.position;
-    this.basePos.set(p[0], p[1], p[2]);
-    this.rigRoot.position.copy(this.basePos);
-    this._forceYaw(inst, this.getYawDeg(id));
-    inst.pivot.rotation.set(0, 0, 0);
+  // Oyuncu ateş ettiğinde çağır: raycast ile NPC kontrolü
+  onPlayerShoot(camera) {
+    const raycaster = new THREE.Raycaster();
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    raycaster.set(camera.getWorldPosition(new THREE.Vector3()), dir);
+    raycaster.far = 100;
+
+    const targets = this.npcs.filter(n => !n.dead).map(n => n.object);
+    const hits = raycaster.intersectObjects(targets, true);
+
+    if (hits.length > 0) {
+      const hit = hits[0];
+      const npc = hit.object.userData.npc || (hit.object.parent && hit.object.parent.userData.npc);
+      if (npc && !npc.dead) {
+        const dmg = this.weapons && this.weapons.getCurrent()
+          ? this.weapons.getCurrent().cfg.damage
+          : 25;
+        this.damageNPC(npc, dmg, hit.point, dir);
+      }
+    }
   }
 
-  getCurrent() { return this.currentId ? this.weapons[this.currentId] : null; }
+  damageNPC(npc, amount, hitPoint, direction) {
+    npc.hp -= amount;
+    this.spawnBlood(hitPoint || npc.object.position.clone().setY(0.9), direction || new THREE.Vector3(0, 0, -1));
 
-  tryShoot(now) {
-    const inst = this.getCurrent();
-    if (!inst || this.isReloading || now - this.lastShot < inst.cfg.fireRate) return;
-    if (inst.ammo <= 0) { this.reload(); return; }
-    this.lastShot = now; inst.ammo--;
-    this.recoilOffset = inst.cfg.recoilKick;
-    this.recoilPitch = inst.cfg.recoilPitch * 2.5;
-    if (inst.cfg.sound === 'glock') this.audio.playGlock();
-    else this.audio.playAKM();
+    // Hasar flash
+    if (npc.body && npc.body.material) {
+      const orig = npc.body.material.color.getHex();
+      npc.body.material.color.setHex(0xff4444);
+      setTimeout(() => {
+        if (npc.body && npc.body.material) npc.body.material.color.setHex(orig);
+      }, 80);
+    }
+
+    if (npc.hp <= 0 && !npc.dead) {
+      npc.dead = true;
+      npc.deathTimer = 1.2;
+      this.score += 1;
+      if (window.__fpsUI && window.__fpsUI.updateScore) {
+        window.__fpsUI.updateScore(this.score);
+      } else {
+        window.__score = (window.__score || 0) + 1;
+      }
+    }
   }
 
-  reload() {
-    const inst = this.getCurrent();
-    if (!inst || this.isReloading || inst.ammo >= inst.maxAmmo) return;
-    this.isReloading = true;
-    setTimeout(() => { inst.ammo = inst.maxAmmo; this.isReloading = false; }, inst.cfg.reloadTime * 1000);
-  }
+  update(dt, playerPos) {
+    const safeDt = Math.min(Math.max(dt || 0, 0), 0.05);
 
-  setADS(active) { this.isADS = active; }
+    // NPC doğurma
+    this.spawnTimer -= safeDt;
+    if (this.spawnTimer <= 0) {
+      this.spawnTimer = 2.5 + Math.random() * 2;
+      this.spawnWave(playerPos);
+    }
 
-  update(dt) {
-    const inst = this.getCurrent();
-    if (!inst) return;
-    const safeDt = Math.min(dt || 0, 0.05);
-    this.recoilOffset = THREE.MathUtils.lerp(this.recoilOffset, 0, safeDt * 14);
-    this.recoilPitch = THREE.MathUtils.lerp(this.recoilPitch, 0, safeDt * 14);
+    // Kan partikülleri güncelle
+    for (let i = this.bloodParticles.length - 1; i >= 0; i--) {
+      const p = this.bloodParticles[i];
+      p.life -= safeDt;
+      if (p.life <= 0) {
+        this.bloodGroup.remove(p.mesh);
+        p.mesh.material.dispose();
+        this.bloodParticles.splice(i, 1);
+        continue;
+      }
+      p.vel.y -= 9.8 * safeDt; // yerçekimi
+      p.mesh.position.addScaledVector(p.vel, safeDt);
+      p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
+      const s = 0.5 + (p.life / p.maxLife) * 0.8;
+      p.mesh.scale.setScalar(s);
+    }
 
-    const targetPos = this.basePos.clone();
-    if (this.isADS && !this.isReloading) targetPos.set(0.0, -0.14, -0.36);
-    targetPos.z += this.recoilOffset;
-    this.rigRoot.position.lerp(targetPos, Math.min(1, safeDt * 16));
-    inst.pivot.rotation.x = THREE.MathUtils.lerp(inst.pivot.rotation.x, this.recoilPitch, Math.min(1, safeDt * 18));
-    this._forceYaw(inst, this.getYawDeg(inst.id));
-    if (inst.root) inst.root.visible = true;
-    if (inst.model) inst.model.visible = true;
+    // NPC güncelle
+    for (let i = this.npcs.length - 1; i >= 0; i--) {
+      const npc = this.npcs[i];
+      const obj = npc.object;
+
+      if (npc.dead) {
+        npc.deathTimer -= safeDt;
+        // Yere yatma animasyonu
+        obj.rotation.x = THREE.MathUtils.lerp(obj.rotation.x, Math.PI / 2, safeDt * 6);
+        obj.position.y = THREE.MathUtils.lerp(obj.position.y, -0.2, safeDt * 6);
+        if (npc.deathTimer <= 0) {
+          this.scene.remove(obj);
+          this.npcs.splice(i, 1);
+        }
+        continue;
+      }
+
+      // Oyuncuya doğru yürü
+      const dx = playerPos.x - obj.position.x;
+      const dz = playerPos.z - obj.position.z;
+      const dist = Math.sqrt(dx * dx + dz * dz);
+
+      if (dist > 1.6) {
+        const nx = dx / dist;
+        const nz = dz / dist;
+        obj.position.x += nx * npc.speed * safeDt;
+        obj.position.z += nz * npc.speed * safeDt;
+
+        // Oyuncuya dön
+        obj.rotation.y = Math.atan2(dx, dz);
+
+        // Yürüme animasyonu (bacak sallama)
+        npc.walkPhase += safeDt * 8 * npc.speed;
+        const swing = Math.sin(npc.walkPhase) * 0.5;
+        if (npc.legL) npc.legL.rotation.x = swing;
+        if (npc.legR) npc.legR.rotation.x = -swing;
+        if (npc.armL) npc.armL.rotation.x = -swing * 0.6;
+        if (npc.armR) npc.armR.rotation.x = swing * 0.6;
+        // Hafif zıplama
+        obj.position.y = Math.abs(Math.sin(npc.walkPhase)) * 0.04;
+      } else {
+        // Saldırı
+        npc.attackCooldown -= safeDt;
+        if (npc.attackCooldown <= 0) {
+          npc.attackCooldown = 1.2;
+          if (window.__fpsUI && window.__fpsUI.damagePlayer) {
+            window.__fpsUI.damagePlayer(8);
+          }
+        }
+        obj.rotation.y = Math.atan2(dx, dz);
+      }
+    }
   }
 }
