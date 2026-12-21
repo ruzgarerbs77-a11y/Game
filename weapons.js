@@ -1,4 +1,4 @@
-// weapons.js — FPS silah sistemi (tam, eksiksiz, eksen düzeltmeli)
+// weapons.js — FPS silah sistemi (tam, eksiksiz, çift model & eksen düzeltmeli)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -26,8 +26,9 @@ export const ANIM_ALIASES = {
 
 export const SLOT_NAMES = ['idle', 'shoot', 'reload', 'grip', 'walk', 'run', 'jump'];
 
+// Not: ak47_sarjor.glb tam silah/kol içeriyorsa çift görünür; gerekirse [] yap.
 export const EXTRA_PARTS = {
-  akm: [{ file: './ak47_sarjor.glb', attachBone: null, name: 'mag' }],
+  akm: [],
   glock: []
 };
 
@@ -46,11 +47,12 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.012,
     sound: 'glock',
 
-    // Sağ-alt hiza + dik duruş için X/Z eksen düzeltmesi
-    position: [0.34, -0.25, -0.38],
-    rotation: [0, -Math.PI / 2, Math.PI / 2],
+    // Sağ-alt FPS duruşu
+    position: [0.30, -0.24, -0.44],
+    // Önceki testte -Math.PI/2 ileri bakıyordu; yan yatıklık için X/Z sıfırlandı
+    rotation: [0, -Math.PI / 2, 0],
     scale: 1.0,
-    zPush: 0.08
+    zPush: 0.0
   },
   akm: {
     id: 'akm',
@@ -66,10 +68,10 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.02,
     sound: 'akm',
 
-    position: [0.36, -0.27, -0.44],
-    rotation: [0, -Math.PI / 2, Math.PI / 2],
+    position: [0.32, -0.26, -0.50],
+    rotation: [0, -Math.PI / 2, 0],
     scale: 1.0,
-    zPush: 0.10
+    zPush: 0.0
   }
 };
 
@@ -92,7 +94,7 @@ export class WeaponSystem {
       this.camera.add(this.rigRoot);
     }
 
-    this.basePos = new THREE.Vector3(0.34, -0.25, -0.38);
+    this.basePos = new THREE.Vector3(0.30, -0.24, -0.44);
 
     this.isReloading = false;
     this.reloadTimer = null;
@@ -124,6 +126,7 @@ export class WeaponSystem {
       ammo: cfg.magSize,
       maxAmmo: cfg.magSize,
       root: new THREE.Group(),
+      pivot: new THREE.Group(),
       model: null,
       extraMixers: [],
       extraObjects: []
@@ -135,6 +138,29 @@ export class WeaponSystem {
       inst.gltf = gltf;
       const model = gltf.scene;
 
+      // Aynı isimde kopyalanmış root/mesh varsa tekilleştirme için kontrol
+      const seenNames = new Set();
+      model.traverse(o => {
+        if (o.isMesh) {
+          o.frustumCulled = false;
+          o.castShadow = false;
+          o.receiveShadow = false;
+          if (o.name && seenNames.has(o.name)) {
+            this.debugLog.push(`[${id}] uyari: tekrarlanan mesh '${o.name}'`);
+          }
+          if (o.name) seenNames.add(o.name);
+          if (o.material) {
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            mats.forEach(m => {
+              if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
+              m.depthTest = true;
+              m.depthWrite = true;
+            });
+          }
+        }
+      });
+
+      // 1) Otomatik normalize (ölçek)
       model.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(model);
       const size = box.getSize(new THREE.Vector3());
@@ -147,34 +173,24 @@ export class WeaponSystem {
       model.scale.setScalar(scale);
       model.updateMatrixWorld(true);
 
+      // 2) Modeli pivot içine al; merkez kaymasını pivot'a uygula (animasyon eksenini bozmadan)
       const box2 = new THREE.Box3().setFromObject(model);
       const center2 = box2.getCenter(new THREE.Vector3());
       model.position.sub(center2);
 
+      inst.pivot.add(model);
+
+      // 3) Dönüşü pivot'a uygula
       const rot = cfg.rotation || [0, 0, 0];
-      model.rotation.set(rot[0], rot[1], rot[2]);
+      inst.pivot.rotation.set(rot[0], rot[1], rot[2]);
 
-      model.position.z += (cfg.zPush || 0);
+      // 4) zPush'u en sonda root üzerinde uygula
+      inst.pivot.position.z += (cfg.zPush || 0);
 
-      model.traverse(o => {
-        if (o.isMesh) {
-          o.frustumCulled = false;
-          o.castShadow = false;
-          o.receiveShadow = false;
-          if (o.material) {
-            const mats = Array.isArray(o.material) ? o.material : [o.material];
-            mats.forEach(m => {
-              if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
-              m.depthTest = true;
-              m.depthWrite = true;
-            });
-          }
-        }
-      });
-
-      inst.root.add(model);
+      inst.root.add(inst.pivot);
       inst.model = model;
 
+      // 5) Animasyon mixer
       inst.mixer = new THREE.AnimationMixer(model);
 
       const clipNames = gltf.animations.map(c => c.name);
@@ -188,11 +204,13 @@ export class WeaponSystem {
       const geo = new THREE.BoxGeometry(0.06, 0.12, 0.35);
       const mat = new THREE.MeshStandardMaterial({ color: 0x333333 });
       const mesh = new THREE.Mesh(geo, mat);
-      inst.root.add(mesh);
+      inst.pivot.add(mesh);
+      inst.root.add(inst.pivot);
       inst.model = mesh;
       this.debugLog.push(`[${id}] FALLBACK geometri`);
     }
 
+    // rigRoot içinde sadece tek bir silah görünür kalsın
     this.rigRoot.add(inst.root);
     inst.root.visible = false;
   }
@@ -238,7 +256,7 @@ export class WeaponSystem {
           obj.rotation.copy(inst.model.rotation);
           obj.position.copy(inst.model.position);
         }
-        inst.root.add(obj);
+        inst.pivot.add(obj);
         inst.extraObjects.push(obj);
         if (gltf.animations && gltf.animations.length > 0) {
           const em = new THREE.AnimationMixer(obj);
@@ -253,14 +271,18 @@ export class WeaponSystem {
 
   equip(id) {
     if (!this.weapons[id]) return;
-    if (this.currentId === id) return;
-    if (this.currentId) this.weapons[this.currentId].root.visible = false;
+
+    // Tüm silahları önce kapat (çift görünüm ihtimalini sıfırlar)
+    for (const key of Object.keys(this.weapons)) {
+      this.weapons[key].root.visible = false;
+    }
+
     this.currentId = id;
     const inst = this.weapons[id];
     inst.root.visible = true;
 
     const cfg = inst.cfg;
-    const p = cfg.position || [0.34, -0.25, -0.38];
+    const p = cfg.position || [0.30, -0.24, -0.44];
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
