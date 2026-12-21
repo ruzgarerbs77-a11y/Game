@@ -1,4 +1,4 @@
-// weapons.js — Yukarı dikme kapalı + debug yaw döngüsü + AK şarjör loop fix + FOV bir tık geri
+// weapons.js — Reload loop fix + Yukarı bakma/debug düzeltme + FOV bir tık geri
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -28,9 +28,10 @@ export const SLOT_NAMES = ['idle', 'shoot', 'reload', 'grip', 'walk', 'run', 'ju
 export const EXTRA_PARTS = { akm: [], glock: [] };
 
 const DEG_STEPS = [0, 90, 180, 270];
-const STORAGE_KEY = 'fps_yaw_deg_v11';
+const PITCH_STEPS = [0, -90, 90];
+const STORAGE_KEY = 'fps_orient_v12';
 
-function loadSavedYaw() {
+function loadSavedOrient() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     return raw ? JSON.parse(raw) : {};
@@ -39,7 +40,7 @@ function loadSavedYaw() {
   }
 }
 
-function saveYaw(map) {
+function saveOrient(map) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
   } catch (e) {}
@@ -58,12 +59,13 @@ export const WEAPON_CONFIG = {
     reloadTime: 1.5,
     adsFov: 60,
     normalFov: 80,
-    recoilPitch: 0.065,
-    recoilYaw: 0.018,
-    recoilKick: 0.11,
+    recoilPitch: 0.06,
+    recoilYaw: 0.015,
+    recoilKick: 0.10,
     sound: 'glock',
     position: [0.24, -0.21, -0.48],
     yawDeg: 270,
+    pitchDeg: 0,
     rigFix: { x: 0, y: 0, z: 0 },
     scale: 1.35,
     zPush: 0.0
@@ -80,12 +82,13 @@ export const WEAPON_CONFIG = {
     reloadTime: 2.05,
     adsFov: 56,
     normalFov: 80,
-    recoilPitch: 0.085,
-    recoilYaw: 0.025,
-    recoilKick: 0.14,
+    recoilPitch: 0.08,
+    recoilYaw: 0.022,
+    recoilKick: 0.13,
     sound: 'akm',
     position: [0.27, -0.23, -0.54],
     yawDeg: 270,
+    pitchDeg: 0,
     rigFix: { x: 0, y: 0, z: 0 },
     scale: 1.35,
     zPush: 0.0
@@ -147,7 +150,7 @@ export class WeaponSystem {
 
     this.weapons = {};
     this.currentId = null;
-    this.savedYaw = loadSavedYaw();
+    this.savedOrient = loadSavedOrient();
 
     this.rigRoot = new THREE.Group();
     this.rigRoot.name = 'WeaponRigRoot';
@@ -163,7 +166,8 @@ export class WeaponSystem {
 
     this.isReloading = false;
     this.reloadTimer = null;
-    this.reloadCooldownUntil = 0;
+    this.reloadEndTime = 0;
+    this.autoReloadLock = false;
     this.isADS = false;
     this.lastShot = 0;
     this.debugLog = [];
@@ -173,7 +177,7 @@ export class WeaponSystem {
     this.scene.add(this.pickupGroup);
 
     window.__fpsWeaponSystem = this;
-    window.__fixYaw = () => this.cycleYaw();
+    window.__fixYaw = () => this.cycleOrient();
     window.__yaw = (deg) => this.setYawDeg(deg);
     this._bindKeyK();
     this._bindDebugTap();
@@ -183,7 +187,7 @@ export class WeaponSystem {
     if (this._keyKBound) return;
     this._keyKBound = true;
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'k' || e.key === 'K') this.cycleYaw();
+      if (e.key === 'k' || e.key === 'K') this.cycleOrient();
     });
   }
 
@@ -192,7 +196,16 @@ export class WeaponSystem {
     if (!dp || dp.dataset.yawTapBound) return;
     dp.dataset.yawTapBound = '1';
     dp.style.pointerEvents = 'auto';
-    dp.addEventListener('click', () => this.cycleYaw());
+    dp.addEventListener('click', () => this.cycleOrient());
+  }
+
+  _getOrient(id = this.currentId) {
+    const cfg = WEAPON_CONFIG[id] || {};
+    const saved = this.savedOrient[id] || {};
+    return {
+      yaw: typeof saved.yaw === 'number' ? saved.yaw : (cfg.yawDeg ?? 270),
+      pitch: typeof saved.pitch === 'number' ? saved.pitch : (cfg.pitchDeg ?? 0)
+    };
   }
 
   _syncDebugPanel() {
@@ -200,9 +213,9 @@ export class WeaponSystem {
     if (!dp) return;
     dp.classList.remove('hidden');
     const curId = this.currentId || 'glock';
-    const curYaw = this.getYawDeg(curId);
-    const lines = this.debugLog.slice(-3);
-    lines.push(`[AÇIK / DOKUN] ${curId} yaw=${curYaw}`);
+    const o = this._getOrient(curId);
+    const lines = this.debugLog.slice(-2);
+    lines.push(`[DOKUN] ${curId} yaw=${o.yaw} pitch=${o.pitch}`);
     dp.textContent = lines.join('\n');
   }
 
@@ -213,42 +226,47 @@ export class WeaponSystem {
   }
 
   getYawDeg(id = this.currentId) {
-    if (!id) return 270;
-    if (typeof this.savedYaw[id] === 'number') return this.savedYaw[id];
-    return WEAPON_CONFIG[id]?.yawDeg ?? 270;
+    return this._getOrient(id).yaw;
   }
 
-  _forceYawOnInstance(inst, deg = this.getYawDeg(inst?.id)) {
+  _applyOrientToInstance(inst, id = inst?.id) {
     if (!inst) return;
-    const cfg = inst.cfg || WEAPON_CONFIG[inst.id] || {};
-    const fix = cfg.rigFix || { x: 0, y: 0, z: 0 };
-    const euler = new THREE.Euler(
-      degToRad(fix.x || 0),
-      degToRad((deg || 0) + (fix.y || 0)),
-      degToRad(fix.z || 0),
-      'YXZ'
-    );
-    inst.orientGroup.rotation.copy(euler);
-    inst.orientGroup.quaternion.setFromEuler(euler);
+    const o = this._getOrient(id);
+    // Z eksenini 0 tutarak yukarı dikilmeyi engelle; pitch/yaw kombinasyonunu uygula
+    inst.orientGroup.rotation.set(degToRad(o.pitch), degToRad(o.yaw), 0, 'YXZ');
   }
 
   setYawDeg(deg, id = this.currentId) {
     if (!id || !this.weapons[id]) return 270;
     const norm = ((deg % 360) + 360) % 360;
-    this.savedYaw[id] = norm;
-    saveYaw(this.savedYaw);
-    const inst = this.weapons[id];
-    this._forceYawOnInstance(inst, norm);
-    this.debugLog.push(`[${id}] yaw=${norm}`);
+    const cur = this._getOrient(id);
+    this.savedOrient[id] = { yaw: norm, pitch: cur.pitch };
+    saveOrient(this.savedOrient);
+    this._applyOrientToInstance(this.weapons[id], id);
     this._syncDebugPanel();
     return norm;
   }
 
-  cycleYaw(id = this.currentId) {
-    const cur = this.getYawDeg(id);
-    const idx = DEG_STEPS.indexOf(cur);
-    const next = DEG_STEPS[(idx + 1) % DEG_STEPS.length];
-    return this.setYawDeg(next, id);
+  cycleOrient(id = this.currentId) {
+    if (!id || !this.weapons[id]) return 270;
+    const cur = this._getOrient(id);
+    const yawIdx = DEG_STEPS.indexOf(cur.yaw);
+    let nextYaw = DEG_STEPS[(yawIdx + 1) % DEG_STEPS.length];
+    let nextPitch = cur.pitch;
+
+    // 4 yaw adımından sonra yukarı bakma düzeltmesi için pitch'i de sırayla dene
+    if (yawIdx === DEG_STEPS.length - 1) {
+      const pIdx = PITCH_STEPS.indexOf(cur.pitch);
+      nextPitch = PITCH_STEPS[(pIdx + 1) % PITCH_STEPS.length];
+      nextYaw = DEG_STEPS[0];
+    }
+
+    this.savedOrient[id] = { yaw: nextYaw, pitch: nextPitch };
+    saveOrient(this.savedOrient);
+    this._applyOrientToInstance(this.weapons[id], id);
+    this.debugLog.push(`[${id}] yaw=${nextYaw} pitch=${nextPitch}`);
+    this._syncDebugPanel();
+    return nextYaw;
   }
 
   async loadAll() {
@@ -300,8 +318,7 @@ export class WeaponSystem {
     this.weapons[id] = inst;
 
     const loaded = await this._tryLoadGLTF([cfg.modelFile, ...(cfg.fallbackFiles || [])]);
-    const yawDeg = this.getYawDeg(id);
-    this._forceYawOnInstance(inst, yawDeg);
+    this._applyOrientToInstance(inst, id);
 
     if (loaded) {
       const { gltf, file } = loaded;
@@ -333,12 +350,14 @@ export class WeaponSystem {
       inst.model = model;
       inst.mixer = new THREE.AnimationMixer(model);
       this._mapAnimations(inst, gltf.animations, id);
-      this.debugLog.push(`[${id}] ${file} | yaw=${yawDeg}`);
+      const o = this._getOrient(id);
+      this.debugLog.push(`[${id}] ${file} | yaw=${o.yaw} pitch=${o.pitch}`);
     } else {
       const model = buildProceduralWeapon(id);
       inst.pivot.add(model);
       inst.model = model;
-      this.debugLog.push(`[${id}] procedural | yaw=${yawDeg}`);
+      const o = this._getOrient(id);
+      this.debugLog.push(`[${id}] proc | yaw=${o.yaw} pitch=${o.pitch}`);
     }
 
     const magProxy = buildMagProxy();
@@ -389,12 +408,12 @@ export class WeaponSystem {
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
-    this._forceYawOnInstance(inst, this.getYawDeg(id));
+    this._applyOrientToInstance(inst, id);
     inst.pivot.rotation.set(0, 0, 0);
 
     this.isReloading = false;
     this.reloadProgress = 0;
-    this.reloadCooldownUntil = 0;
+    this.autoReloadLock = false;
     if (this.reloadTimer) { clearTimeout(this.reloadTimer); this.reloadTimer = null; }
 
     if (this.camera && cfg.normalFov) {
@@ -422,18 +441,23 @@ export class WeaponSystem {
 
   tryShoot(now) {
     const inst = this.getCurrent();
-    if (!inst || this.isReloading) return false;
-    if (now < this.reloadCooldownUntil) return false;
+    if (!inst) return false;
+    if (this.isReloading || now < this.reloadEndTime) return false;
     if (now - this.lastShot < inst.cfg.fireRate) return false;
+
     if (inst.ammo <= 0) {
-      this.reload();
+      if (!this.autoReloadLock) {
+        this.autoReloadLock = true;
+        this.reload();
+      }
       return false;
     }
+
     this.lastShot = now;
     inst.ammo--;
 
-    this.recoilOffset = inst.cfg.recoilKick || 0.12;
-    this.recoilPitch = inst.cfg.recoilPitch * 2.2;
+    this.recoilOffset = inst.cfg.recoilKick || 0.10;
+    this.recoilPitch = inst.cfg.recoilPitch * 2.0;
     this.flashTimer = 0.06;
 
     if (inst.magProxy) inst.magProxy.visible = false;
@@ -460,26 +484,30 @@ export class WeaponSystem {
   reload() {
     const inst = this.getCurrent();
     const now = performance.now() * 0.001;
-    if (!inst || this.isReloading || now < this.reloadCooldownUntil || inst.ammo >= inst.maxAmmo) return;
+    if (!inst || this.isReloading || now < this.reloadEndTime || inst.ammo >= inst.maxAmmo) return;
+
     this.isReloading = true;
     this.reloadProgress = 0;
+    const dur = inst.cfg.reloadTime || 1.5;
+    this.reloadEndTime = now + dur + 0.6;
+
     if (inst.magProxy) inst.magProxy.visible = true;
     if (inst.actions.reload && inst.mixer) {
       inst.actions.reload.reset();
       inst.actions.reload.play();
     }
 
-    const dur = inst.cfg.reloadTime || 1.5;
     if (this.reloadTimer) clearTimeout(this.reloadTimer);
     this.reloadTimer = setTimeout(() => {
       inst.ammo = inst.maxAmmo;
       this.reloadTimer = null;
       this.isReloading = false;
       this.reloadProgress = 0;
-      this.reloadCooldownUntil = performance.now() * 0.001 + 0.35;
+      this.autoReloadLock = false;
       if (inst.magProxy) inst.magProxy.visible = false;
       if (window.__fpsUI) window.__fpsUI.updateAmmo(inst.ammo, inst.maxAmmo);
     }, dur * 1000);
+
     if (window.__fpsUI) window.__fpsUI.updateAmmo(inst.ammo, inst.maxAmmo);
   }
 
@@ -531,7 +559,7 @@ export class WeaponSystem {
       if (inst.magProxy) inst.magProxy.visible = false;
     }
 
-    this._forceYawOnInstance(inst, this.getYawDeg(inst.id));
+    this._applyOrientToInstance(inst, inst.id);
 
     const flash = inst.model && inst.model.userData ? inst.model.userData.flash : null;
     if (flash && flash.material) {
