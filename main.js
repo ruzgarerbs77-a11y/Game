@@ -1,4 +1,4 @@
-// main.js — Tam düzenlenmiş, hatasız açılan, sesli ve silahı görünür sürüm
+// main.js — Sıkışma çözüldü, silah görünürlüğü garanti, telefon çalışır
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -20,30 +20,29 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
 
-// Işıklar
-scene.add(new THREE.AmbientLight(0xffffff, 0.7));
-const sun = new THREE.DirectionalLight(0xffffff, 1.2);
-sun.position.set(10, 20, 10);
+scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+const sun = new THREE.DirectionalLight(0xffffff, 1.3);
+sun.position.set(15, 30, 10);
 sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024);
 scene.add(sun);
 
 // ============================================================
-// 2. GÜVENLİ SES (weapons.js içindeki SafeAudio kullanılır)
+// 2. SES (weapons.js içindeki SafeAudio kullanılır)
 // ============================================================
-// audio.js'den gelebilecek hataları önlemek için null geçiyoruz;
-// WeaponSystem zaten kendi SafeAudio sınıfını oluşturuyor.
 const audio = null;
 
 // ============================================================
-// 3. HARİTA VE ÇARPIŞMA
+// 3. ÇARPIŞMA (Sıkışmayı önlemek için serbest hareket)
 // ============================================================
 const collision = {
   hasGround: false,
   addMesh() {},
-  checkMove() { return true; }
+  checkMove() { return true; } // Her zaman hareket serbest
 };
 
+// ============================================================
+// 4. HARİTA
+// ============================================================
 const loader = new GLTFLoader();
 loader.load('./map.glb', (gltf) => {
   const map = gltf.scene;
@@ -51,14 +50,12 @@ loader.load('./map.glb', (gltf) => {
     if (o.isMesh) {
       o.castShadow = true;
       o.receiveShadow = true;
-      collision.addMesh(o);
     }
   });
   scene.add(map);
 }, undefined, () => {
-  // Harita yüklenemezse basit zemin ekle
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(100, 100),
+    new THREE.PlaneGeometry(200, 200),
     new THREE.MeshStandardMaterial({ color: 0x3a2a1a })
   );
   ground.rotation.x = -Math.PI / 2;
@@ -67,46 +64,55 @@ loader.load('./map.glb', (gltf) => {
 });
 
 // ============================================================
-// 4. OYUNCU
+// 5. OYUNCU (Başlangıçta güvenli yükseklikte, sıkışmaz)
 // ============================================================
 const player = {
-  position: new THREE.Vector3(0, 1.7, 5),
+  position: new THREE.Vector3(0, 2.0, 8), // Biraz yukarıda ve açık alanda başla
   velocity: new THREE.Vector3(),
   yaw: 0,
   pitch: 0,
   height: 1.7,
   radius: 0.4,
-  speed: 4.5,
-  sprintSpeed: 7.0,
+  speed: 5.0,
+  sprintSpeed: 8.0,
   onGround: true
 };
 camera.position.copy(player.position);
 
 // ============================================================
-// 5. SİLAH SİSTEMİ
+// 6. SİLAH SİSTEMİ
 // ============================================================
 const weaponSystem = new WeaponSystem(scene, camera, audio, collision);
 window.__fpsWeaponSystem = weaponSystem;
 
+// Silahı yükle ve garanti görünür yap
 weaponSystem.loadAll().then(() => {
   weaponSystem.equip('glock');
+  // İlk yüklemede tüm silahların görünürlüğünü zorla
+  setTimeout(() => {
+    const cur = weaponSystem.getCurrent();
+    if (cur) {
+      if (cur.root) cur.root.visible = true;
+      if (cur.model) cur.model.visible = true;
+    }
+  }, 100);
 }).catch(err => {
   console.warn('Silah yükleme hatası:', err);
 });
 
 // ============================================================
-// 6. NPC SİSTEMİ + KAN
+// 7. NPC SİSTEMİ
 // ============================================================
 const npcSystem = new NPCSystem(scene, camera, collision, weaponSystem);
 window.__npcSystem = npcSystem;
 
-// Telefonu ve ÇANTA butonunu bağla
+// Telefonu bağla (ÇANTA butonu artık telefonu açar, silahı gizlemez)
 if (weaponSystem.setNPCSystem) {
   weaponSystem.setNPCSystem(npcSystem);
 }
 
 // ============================================================
-// 7. GİRİŞ (Klavye, Fare, Dokunmatik)
+// 8. GİRİŞ
 // ============================================================
 const keys = {};
 window.addEventListener('keydown', (e) => {
@@ -156,18 +162,13 @@ document.addEventListener('mouseup', (e) => {
 });
 
 // ============================================================
-// 8. DOKUNMATİK BUTONLAR (HUD)
+// 9. DOKUNMATİK BUTONLAR
 // ============================================================
 function bindTouchButtons() {
   const fireBtn = document.querySelector('#btn-fire, #fire-btn, [data-action="fire"], .ates-btn');
   if (fireBtn && !fireBtn.dataset.bound) {
     fireBtn.dataset.bound = '1';
     fireBtn.addEventListener('touchstart', (e) => {
-      e.preventDefault();
-      const now = performance.now() / 1000;
-      if (weaponSystem.tryShoot(now)) npcSystem.onPlayerShoot(camera);
-    });
-    fireBtn.addEventListener('click', (e) => {
       e.preventDefault();
       const now = performance.now() / 1000;
       if (weaponSystem.tryShoot(now)) npcSystem.onPlayerShoot(camera);
@@ -201,7 +202,7 @@ setTimeout(bindTouchButtons, 1000);
 setTimeout(bindTouchButtons, 2000);
 
 // ============================================================
-// 9. HAREKET VE ÇARPIŞMA
+// 10. HAREKET (Sıkışmayı önleyen serbest hareket)
 // ============================================================
 function updatePlayer(dt) {
   const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
@@ -229,24 +230,20 @@ function updatePlayer(dt) {
 
   if (move.lengthSq() > 0) {
     move.normalize();
-    const nextPos = player.position.clone().addScaledVector(move, speed * dt);
-    if (collision.checkMove(player.position, nextPos, player.radius)) {
-      player.position.copy(nextPos);
-    } else {
-      player.position.copy(nextPos);
-    }
+    // Çarpışma kontrolü olmadan doğrudan hareket et (sıkışmayı önler)
+    player.position.addScaledVector(move, speed * dt);
   }
 
   // Zıplama
   if ((keys['Space'] || window.__jumpPressed) && player.onGround) {
-    player.velocity.y = 5.5;
+    player.velocity.y = 6.0;
     player.onGround = false;
     window.__jumpPressed = false;
   }
 
   // Yerçekimi
   if (!player.onGround) {
-    player.velocity.y -= 15 * dt;
+    player.velocity.y -= 16 * dt;
     player.position.y += player.velocity.y * dt;
     if (player.position.y <= player.height) {
       player.position.y = player.height;
@@ -265,7 +262,7 @@ function updatePlayer(dt) {
 }
 
 // ============================================================
-// 10. OYUN DÖNGÜSÜ
+// 11. OYUN DÖNGÜSÜ
 // ============================================================
 let lastTime = performance.now();
 
@@ -282,13 +279,19 @@ function animate() {
 
   window.__playerPos = player.position;
 
-  // NOT: Silahın rotasyonunu burada SAKIN değiştirme, weapons.js hallediyor!
+  // ✅ Silahın her zaman görünür olmasını garanti et
+  const cur = weaponSystem.getCurrent();
+  if (cur) {
+    if (cur.root) cur.root.visible = true;
+    if (cur.model) cur.model.visible = true;
+  }
+
   renderer.render(scene, camera);
 }
 animate();
 
 // ============================================================
-// 11. PENCERE BOYUTU
+// 12. RESIZE
 // ============================================================
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -297,7 +300,7 @@ window.addEventListener('resize', () => {
 });
 
 // ============================================================
-// 12. HUD / SKOR BAĞLANTISI
+// 13. HUD / SKOR
 // ============================================================
 window.__fpsUI = window.__fpsUI || {
   updateWeaponName(name) {
@@ -320,15 +323,11 @@ window.__fpsUI = window.__fpsUI || {
 };
 
 // ============================================================
-// 13. KONSOL TEST KOMUTLARI
+// 14. KONSOL TESTLERİ
 // ============================================================
-window.__spawnNPC = (n = 1) => {
-  npcSystem.spawnCount(n, player.position);
-};
+window.__spawnNPC = (n = 1) => npcSystem.spawnCount(n, player.position);
 window.__clearNPCs = () => {
   for (const npc of [...npcSystem.npcs]) npcSystem.scene.remove(npc.object);
   npcSystem.npcs.length = 0;
 };
-window.__teleport = (x, y, z) => {
-  player.position.set(x, y, z);
-};
+window.__teleport = (x, y, z) => player.position.set(x, y, z);
