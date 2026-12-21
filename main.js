@@ -1,455 +1,390 @@
-// main.js — Oyun çekirdeği (tam ve eksiksiz, debug + silah yönü uyumlu)
+// main.js — Tam entegre FPS (Silah + NPC + Kan + Telefon + Hareket)
 
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { WeaponSystem } from './weapons.js';
+import { NPCSystem } from './npc-bloom.js';
+import { PhoneUI } from './phone-ui.js';
+import { AudioSystem } from './audio.js';
 import { CollisionSystem } from './collision.js';
-import { AudioManager } from './audio.js';
-import { WeaponSystem, WEAPON_CONFIG } from './weapons.js';
-import { HUD } from './ui-hud.js';
 
-// ---------- HATA YAKALAMA ----------
-window.addEventListener('error', (e) => {
-  const msg = e.message || 'Bilinmeyen hata';
-  HUD.showError('Hata: ' + msg);
-  console.error('[GLOBAL ERROR]', e.error || e);
-});
-window.addEventListener('unhandledrejection', (e) => {
-  const msg = (e.reason && e.reason.message) ? e.reason.message : String(e.reason);
-  HUD.showError('Promise hatası: ' + msg);
-  console.error('[UNHANDLED REJECTION]', e.reason);
-});
-document.getElementById('error-close').addEventListener('click', () => {
-  document.getElementById('error-banner').classList.add('hidden');
-});
-
-// ---------- TEMEL DEĞİŞKENLER ----------
-const canvas = document.getElementById('game-canvas');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
-
+// ============================================================
+// 1. SAHNE, KAMERA, RENDERER
+// ============================================================
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x87a9c9);
-scene.fog = new THREE.Fog(0x87a9c9, 25, 70);
+scene.background = new THREE.Color(0x87a7c7);
 
-const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, 120);
-camera.rotation.order = 'YXZ';
-scene.add(camera);
+const camera = new THREE.PerspectiveCamera(
+  75, // normalFOV
+  window.innerWidth / window.innerHeight,
+  0.05,
+  500
+);
+camera.rotation.order = 'YXZ'; // FPS için kritik
 
-// Işık
-const hemi = new THREE.HemisphereLight(0xffffff, 0x334455, 1.1);
-scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-sun.position.set(30, 50, 20);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+// Işıklar
+const ambient = new THREE.AmbientLight(0xffffff, 0.7);
+scene.add(ambient);
+const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+sun.position.set(10, 20, 10);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
 scene.add(sun);
 
-// ---------- OYUNCU ----------
-const player = {
-  pos: new THREE.Vector3(0, 0.2, 5),
-  vel: new THREE.Vector3(),
-  yaw: 0,
-  pitch: 0,
-  onGround: false,
-  hp: 100,
-  score: 0,
-  spawn: new THREE.Vector3(0, 0.2, 5),
-  respawnY: -15,
-  speedWalk: 4.2,
-  speedRun: 6.8,
-  jumpVel: 5.2,
-  gravity: -16,
-  eyeHeight: 1.65,
-  joyX: 0,
-  joyY: 0
-};
+// ============================================================
+// 2. SİSTEMLER (Audio, Collision)
+// ============================================================
+const audio = new AudioSystem();
+const collision = new CollisionSystem(scene);
 
-// ---------- HARİTA / ÇARPIŞMA ----------
-let collision = new CollisionSystem(scene, [], null, player.respawnY);
-let mapMeshes = [];
+// ============================================================
+// 3. HARİTA YÜKLEME (map.glb)
+// ============================================================
 let mapLoaded = false;
-
+const mapLoader = new THREE.GLTFLoader ? null : null; // placeholder
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const loader = new GLTFLoader();
-const mapFile = './map.glb';
 
-(async function loadMap() {
-  try {
-    const gltf = await loader.loadAsync(mapFile);
-    scene.add(gltf.scene);
-    mapMeshes = [];
-    gltf.scene.traverse(o => {
-      if (o.isMesh) {
-        mapMeshes.push(o);
-        o.castShadow = false;
-        o.receiveShadow = false;
-        if (o.material && o.material.map) {
-          o.material.map.colorSpace = THREE.SRGBColorSpace;
-        }
-      }
-    });
+loader.load('./map.glb', (gltf) => {
+  const map = gltf.scene;
+  map.traverse(o => {
+    if (o.isMesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+      if (collision && collision.addMesh) collision.addMesh(o);
+    }
+  });
+  scene.add(map);
+  mapLoaded = true;
 
-    const colliders = [];
-    mapMeshes.forEach(mesh => {
-      mesh.updateWorldMatrix(true, false);
-      const box = new THREE.Box3().setFromObject(mesh);
-      const size = box.getSize(new THREE.Vector3());
-      if (size.y > 1.0 && (size.x < 6 || size.z < 6)) {
-        colliders.push(box);
-      }
-      if (size.y > 0.4 && size.x < 12 && size.z < 12 && !(size.y < 0.6 && Math.abs(box.min.y) < 0.5)) {
-        colliders.push(box);
-      }
-    });
-
-    const overall = new THREE.Box3().setFromObject(gltf.scene);
-    const bounds = {
-      min: new THREE.Vector3(overall.min.x + 0.5, overall.min.y, overall.min.z + 0.5),
-      max: new THREE.Vector3(overall.max.x - 0.5, overall.max.y + 10, overall.max.z - 0.5)
-    };
-
-    collision = new CollisionSystem(scene, colliders, bounds, player.respawnY);
-
-    const groundY = collision.sampleGround(new THREE.Vector3(0, overall.max.y, 0), mapMeshes);
-    const spawnY = groundY !== null ? groundY : (overall.min.y + 1);
-    player.spawn.set(0, spawnY, 5);
-    player.pos.copy(player.spawn);
-
-    mapLoaded = true;
-  } catch (e) {
-    console.warn('[map] map.glb yüklenemedi, fallback zemin:', e.message);
+  // Zemin yoksa basit bir platform ekle
+  if (!collision || !collision.hasGround) {
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(60, 60),
-      new THREE.MeshStandardMaterial({ color: 0x445544 })
+      new THREE.PlaneGeometry(100, 100),
+      new THREE.MeshStandardMaterial({ color: 0x3a2a1a })
     );
     ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
     scene.add(ground);
-    mapMeshes.push(ground);
+  }
+}, undefined, (err) => {
+  console.warn('map.glb yüklenemedi, basit zemin ekleniyor:', err);
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(100, 100),
+    new THREE.MeshStandardMaterial({ color: 0x3a2a1a })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  scene.add(ground);
+});
 
-    for (let i = 0; i < 8; i++) {
-      const box = new THREE.Mesh(
-        new THREE.BoxGeometry(2, 2.5, 2),
-        new THREE.MeshStandardMaterial({ color: 0x887766 })
-      );
-      const angle = (i / 8) * Math.PI * 2;
-      const r = 8;
-      box.position.set(Math.cos(angle) * r, 1.25, Math.sin(angle) * r);
-      scene.add(box);
-      mapMeshes.push(box);
+// ============================================================
+// 4. OYUNCU (Kamera Tabanlı FPS)
+// ============================================================
+const player = {
+  position: new THREE.Vector3(0, 1.7, 5),
+  velocity: new THREE.Vector3(),
+  yaw: 0,
+  pitch: 0,
+  height: 1.7,
+  radius: 0.4,
+  speed: 4.5,
+  sprintSpeed: 7.0,
+  onGround: true
+};
+
+camera.position.copy(player.position);
+
+// ============================================================
+// 5. SİLAH SİSTEMİ
+// ============================================================
+const weaponSystem = new WeaponSystem(scene, camera, audio, collision);
+window.__fpsWeaponSystem = weaponSystem;
+
+// Silahları yükle ve ilk silahı kuşan
+weaponSystem.loadAll().then(() => {
+  weaponSystem.equip('glock');
+});
+
+// ============================================================
+// 6. NPC SİSTEMİ + KAN
+// ============================================================
+const npcSystem = new NPCSystem(scene, camera, collision, weaponSystem);
+window.__npcSystem = npcSystem;
+
+// ============================================================
+// 7. TELEFON UI (Envanterden NPC Çağırma)
+// ============================================================
+const phoneUI = new PhoneUI(npcSystem);
+window.__phoneUI = phoneUI;
+
+// ÇANTA butonuna bağla (id farklıysa uyarla)
+function bindBagButton() {
+  const selectors = ['#btn-bag', '#bag-btn', '#inventory-btn', '#canta-btn'];
+  for (const sel of selectors) {
+    const el = document.querySelector(sel);
+    if (el) {
+      el.addEventListener('click', () => phoneUI.toggle());
+      return;
     }
-
-    const colliders = [];
-    mapMeshes.forEach(m => {
-      if (m.geometry.type === 'BoxGeometry') {
-        m.updateWorldMatrix(true, false);
-        colliders.push(new THREE.Box3().setFromObject(m));
+  }
+  // id yoksa metnine göre bul
+  document.querySelectorAll('button, div').forEach(el => {
+    if (el.textContent && el.textContent.trim().toUpperCase() === 'ÇANTA') {
+      if (!el.dataset.bagBound) {
+        el.dataset.bagBound = '1';
+        el.addEventListener('click', () => phoneUI.toggle());
       }
-    });
-    collision = new CollisionSystem(
-      scene,
-      colliders,
-      { min: new THREE.Vector3(-28, -5, -28), max: new THREE.Vector3(28, 20, 28) },
-      player.respawnY
-    );
-    player.spawn.set(0, 0.01, 5);
-    player.pos.copy(player.spawn);
-    mapLoaded = true;
-  }
-})();
-
-// ---------- SES ----------
-const audio = new AudioManager();
-window.__fpsAudio = audio;
-
-// ---------- HUD ----------
-const hud = new HUD();
-window.__fpsUI = hud;
-
-// ---------- SİLAH SİSTEMİ ----------
-const weapons = new WeaponSystem(scene, camera, audio, collision);
-
-weapons.loadAll().then(() => {
-  weapons.equip('glock');
-  const inst = weapons.getCurrent();
-  if (inst) {
-    hud.updateWeaponName(inst.cfg.displayName);
-    hud.updateAmmo(inst.ammo, inst.maxAmmo);
-  }
-  console.log('[weapons] yüklendi. Debug:');
-  weapons.debugLog.forEach(l => console.log(l));
-  const dp = document.getElementById('debug-panel');
-  if (dp) {
-    dp.classList.remove('hidden');
-    if (typeof weapons._syncDebugPanel === 'function') {
-      weapons._syncDebugPanel();
-    } else {
-      dp.textContent = weapons.debugLog.join('\n');
     }
+  });
+}
+setTimeout(bindBagButton, 500);
+setTimeout(bindBagButton, 1500);
+
+// ============================================================
+// 8. GİRİŞ (Klavye, Fare, Dokunmatik)
+// ============================================================
+const keys = {};
+window.addEventListener('keydown', (e) => {
+  keys[e.code] = true;
+
+  // Silah değiştirme
+  if (e.code === 'Digit1') weaponSystem.equip('glock');
+  if (e.code === 'Digit2') weaponSystem.equip('akm');
+
+  // Reload
+  if (e.code === 'KeyR') weaponSystem.reload();
+
+  // Telefon (Tab veya P)
+  if (e.code === 'Tab' || e.code === 'KeyP') {
+    e.preventDefault();
+    phoneUI.toggle();
   }
 });
 
-// Envanter
-window.__bagItems = [];
-window.__currentWeapon = null;
+window.addEventListener('keyup', (e) => {
+  keys[e.code] = false;
+});
 
-function refreshBagItems() {
-  const items = [];
-  for (const id of Object.keys(WEAPON_CONFIG)) {
-    const inst = weapons.weapons[id];
-    items.push({
-      id,
-      name: WEAPON_CONFIG[id].displayName,
-      ammo: inst ? inst.ammo : WEAPON_CONFIG[id].magSize,
-      maxAmmo: WEAPON_CONFIG[id].magSize
-    });
+// Fare hareketi (Pointer Lock)
+renderer.domElement.addEventListener('click', () => {
+  if (!document.pointerLockElement) {
+    renderer.domElement.requestPointerLock();
   }
-  window.__bagItems = items;
-  window.__currentWeapon = weapons.currentId;
-  hud.refreshBag();
-}
+});
 
-// UI callback'leri
-hud.onShoot = () => {
-  if (hud.bagOpen || hud.settingsOpen) return;
-  const now = performance.now() * 0.001;
-  if (weapons.tryShoot(now)) {
-    const inst = weapons.getCurrent();
-    if (inst) {
-      hud.updateAmmo(inst.ammo, inst.maxAmmo);
-      player.pitch += inst.cfg.recoilPitch;
-      player.yaw += (Math.random() - 0.5) * inst.cfg.recoilYaw * 2;
-      player.score += 1;
-      hud.updateScore(player.score);
+document.addEventListener('mousemove', (e) => {
+  if (document.pointerLockElement === renderer.domElement) {
+    player.yaw -= e.movementX * 0.0022;
+    player.pitch -= e.movementY * 0.0022;
+    player.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, player.pitch));
+  }
+});
+
+// Ateş etme (Sol tık)
+document.addEventListener('mousedown', (e) => {
+  if (e.button === 0 && document.pointerLockElement === renderer.domElement) {
+    const now = performance.now() / 1000;
+    if (weaponSystem.tryShoot(now)) {
+      npcSystem.onPlayerShoot(camera);
     }
   }
-};
-
-hud.onReload = () => {
-  if (hud.bagOpen || hud.settingsOpen) return;
-  weapons.reload();
-  const inst = weapons.getCurrent();
-  if (inst) hud.updateAmmo(inst.ammo, inst.maxAmmo);
-};
-
-hud.onJump = () => {
-  if (hud.bagOpen || hud.settingsOpen) return;
-  if (player.onGround) {
-    player.vel.y = player.jumpVel;
-    player.onGround = false;
-    weapons.setMovementState('jump');
-  }
-};
-
-hud.onADS = (active) => {
-  if (hud.bagOpen || hud.settingsOpen) return;
-  weapons.setADS(active);
-  const inst = weapons.getCurrent();
-  if (inst) {
-    camera.fov = active ? inst.cfg.adsFov : inst.cfg.normalFov;
+  // Sağ tık: ADS
+  if (e.button === 2) {
+    weaponSystem.setADS(true);
+    camera.fov = weaponSystem.getCurrent()?.cfg.adsFov || 60;
     camera.updateProjectionMatrix();
-    if (hud.crosshair) hud.crosshair.style.opacity = active ? '0.3' : '1';
   }
-};
+});
 
-hud.onMove = (dx, dy) => {
-  player.joyX = dx;
-  player.joyY = dy;
-};
-
-hud.onLook = (dx, dy) => {
-  if (hud.bagOpen || hud.settingsOpen) return;
-  const sens = hud.settings.sensitivity * 0.0025;
-  player.yaw -= dx * sens;
-  player.pitch -= dy * sens;
-  player.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, player.pitch));
-};
-
-hud.onEquip = (id) => {
-  weapons.equip(id);
-  const inst = weapons.getCurrent();
-  if (inst) {
-    hud.updateWeaponName(inst.cfg.displayName);
-    hud.updateAmmo(inst.ammo, inst.maxAmmo);
-    window.__currentWeapon = id;
+document.addEventListener('mouseup', (e) => {
+  if (e.button === 2) {
+    weaponSystem.setADS(false);
+    camera.fov = weaponSystem.getCurrent()?.cfg.normalFov || 75;
+    camera.updateProjectionMatrix();
   }
-};
+});
 
-hud.onDrop = () => {
-  const inst = weapons.getCurrent();
-  if (!inst) return;
-  const pos = player.pos.clone();
-  const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
-  pos.addScaledVector(forward, 1.2);
-  weapons.dropWeaponAt(inst.id, pos);
-  hud.closeBag();
-};
-
-hud.onUIBlock = (blocked) => {
-  if (blocked) {
-    hud.fireHeld = false;
-    hud.adsHeld = false;
+// Dokunmatik ateş / ADS butonları (HUD butonları varsa)
+function bindTouchButtons() {
+  const fireBtn = document.querySelector('#btn-fire, #fire-btn, [data-action="fire"]');
+  if (fireBtn && !fireBtn.dataset.bound) {
+    fireBtn.dataset.bound = '1';
+    fireBtn.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      const now = performance.now() / 1000;
+      if (weaponSystem.tryShoot(now)) npcSystem.onPlayerShoot(camera);
+    });
   }
-};
 
-// ---------- SES KİLİDİ AÇMA ----------
-let audioUnlockedOnce = false;
-function unlockAudioOnce() {
-  if (audioUnlockedOnce) return;
-  audioUnlockedOnce = true;
-  audio.unlock();
-  audio.setVolume(hud.settings.volume);
-  setTimeout(() => audio.unlock(), 60);
-  setTimeout(() => audio.unlock(), 250);
-  window.removeEventListener('touchstart', unlockAudioOnce);
-  window.removeEventListener('touchend', unlockAudioOnce);
-  window.removeEventListener('click', unlockAudioOnce);
-  window.removeEventListener('mousedown', unlockAudioOnce);
+  const reloadBtn = document.querySelector('#btn-reload, #reload-btn, [data-action="reload"]');
+  if (reloadBtn && !reloadBtn.dataset.bound) {
+    reloadBtn.dataset.bound = '1';
+    reloadBtn.addEventListener('click', () => weaponSystem.reload());
+  }
+
+  const adsBtn = document.querySelector('#btn-ads, #ads-btn, [data-action="ads"]');
+  if (adsBtn && !adsBtn.dataset.bound) {
+    adsBtn.dataset.bound = '1';
+    adsBtn.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      weaponSystem.setADS(true);
+      camera.fov = weaponSystem.getCurrent()?.cfg.adsFov || 60;
+      camera.updateProjectionMatrix();
+    });
+    adsBtn.addEventListener('touchend', (e) => {
+      e.preventDefault();
+      weaponSystem.setADS(false);
+      camera.fov = weaponSystem.getCurrent()?.cfg.normalFov || 75;
+      camera.updateProjectionMatrix();
+    });
+  }
 }
-window.addEventListener('touchstart', unlockAudioOnce, { passive: true });
-window.addEventListener('touchend', unlockAudioOnce, { passive: true });
-window.addEventListener('click', unlockAudioOnce, { passive: true });
-window.addEventListener('mousedown', unlockAudioOnce, { passive: true });
+setTimeout(bindTouchButtons, 1000);
+setTimeout(bindTouchButtons, 2000);
 
-// ---------- HAREKET GÜNCELLEME ----------
-let lastTime = performance.now();
-let accum = 0;
-const FIXED_DT = 1 / 90;
-
+// ============================================================
+// 9. HAREKET VE ÇARPIŞMA
+// ============================================================
 function updatePlayer(dt) {
-  const jx = player.joyX || 0;
-  const jy = player.joyY || 0;
-
   const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
 
-  let moveDir = new THREE.Vector3();
-  moveDir.addScaledVector(forward, -jy);
-  moveDir.addScaledVector(right, jx);
-  if (moveDir.lengthSq() > 1) moveDir.normalize();
+  let move = new THREE.Vector3();
+  let isMoving = false;
+  let isSprinting = false;
 
-  const isMoving = moveDir.lengthSq() > 0.001;
-  const isRunning = Math.abs(jy) > 0.7 || Math.abs(jx) > 0.7;
-  const speed = isRunning ? player.speedRun : player.speedWalk;
+  // WASD
+  if (keys['KeyW'] || keys['ArrowUp']) { move.add(forward); isMoving = true; }
+  if (keys['KeyS'] || keys['ArrowDown']) { move.sub(forward); isMoving = true; }
+  if (keys['KeyA'] || keys['ArrowLeft']) { move.sub(right); isMoving = true; }
+  if (keys['KeyD'] || keys['ArrowRight']) { move.add(right); isMoving = true; }
+  if (keys['ShiftLeft'] || keys['ShiftRight']) isSprinting = true;
 
-  const targetVX = moveDir.x * speed;
-  const targetVZ = moveDir.z * speed;
+  // Joystick (varsa window.__joystick)
+  const joy = window.__joystick;
+  if (joy && (Math.abs(joy.x) > 0.1 || Math.abs(joy.y) > 0.1)) {
+    move.add(forward.clone().multiplyScalar(-joy.y));
+    move.add(right.clone().multiplyScalar(joy.x));
+    isMoving = true;
+  }
 
-  const accel = 12;
-  player.vel.x += (targetVX - player.vel.x) * Math.min(1, accel * dt);
-  player.vel.z += (targetVZ - player.vel.z) * Math.min(1, accel * dt);
+  const speed = isSprinting ? player.sprintSpeed : player.speed;
 
-  player.vel.y += player.gravity * dt;
+  if (move.lengthSq() > 0) {
+    move.normalize();
+    const nextPos = player.position.clone().addScaledVector(move, speed * dt);
 
-  const delta = new THREE.Vector3(
-    player.vel.x * dt,
-    player.vel.y * dt,
-    player.vel.z * dt
-  );
+    // Basit çarpışma
+    if (collision && collision.checkMove) {
+      if (collision.checkMove(player.position, nextPos, player.radius)) {
+        player.position.copy(nextPos);
+      }
+    } else {
+      player.position.copy(nextPos);
+    }
+  }
 
-  const newPos = collision.moveWithSlide(player.pos, delta, mapMeshes);
-
-  const groundY = collision.sampleGround(newPos, mapMeshes);
-  if (groundY !== null && newPos.y <= groundY + 0.01) {
-    newPos.y = groundY;
-    player.vel.y = 0;
-    player.onGround = true;
-  } else {
+  // Zıplama
+  if ((keys['Space'] || window.__jumpPressed) && player.onGround) {
+    player.velocity.y = 5.5;
     player.onGround = false;
+    window.__jumpPressed = false;
   }
 
-  player.pos.copy(newPos);
-
-  if (collision.checkFall(player.pos)) {
-    player.pos.copy(player.spawn);
-    player.vel.set(0, 0, 0);
-    player.hp = 100;
-    hud.updateHP(player.hp);
+  // Yerçekimi
+  if (!player.onGround) {
+    player.velocity.y -= 15 * dt;
+    player.position.y += player.velocity.y * dt;
+    if (player.position.y <= player.height) {
+      player.position.y = player.height;
+      player.velocity.y = 0;
+      player.onGround = true;
+    }
   }
 
-  camera.position.set(player.pos.x, player.pos.y + player.eyeHeight, player.pos.z);
-  camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+  // Kamerayı güncelle
+  camera.position.copy(player.position);
+  camera.rotation.y = player.yaw;
+  camera.rotation.x = player.pitch;
 
-  if (isMoving && player.onGround) {
-    weapons.setMovementState(isRunning ? 'run' : 'walk');
-  } else if (!player.onGround) {
-    weapons.setMovementState('jump');
-  } else {
-    weapons.setMovementState('idle');
-  }
+  // Silah hareket durumu (bob için)
+  if (isSprinting) weaponSystem.setMovementState('run');
+  else if (isMoving) weaponSystem.setMovementState('walk');
+  else weaponSystem.setMovementState('idle');
 }
 
-// ---------- ANA DÖNGÜ ----------
+// ============================================================
+// 10. OYUN DÖNGÜSÜ
+// ============================================================
+let lastTime = performance.now();
+
 function animate() {
   requestAnimationFrame(animate);
+
   const now = performance.now();
-  let dt = (now - lastTime) / 1000;
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
   lastTime = now;
-  if (dt > 0.1) dt = 0.1;
 
-  accum += dt;
-  while (accum >= FIXED_DT) {
-    if (mapLoaded) {
-      updatePlayer(FIXED_DT);
-    }
-    accum -= FIXED_DT;
-  }
-
-  weapons.update(dt);
-
-  if (mapLoaded) {
-    weapons.updatePickups(dt, player.pos, (id) => {
-      weapons.equip(id);
-      const inst = weapons.getCurrent();
-      if (inst) {
-        hud.updateWeaponName(inst.cfg.displayName);
-        hud.updateAmmo(inst.ammo, inst.maxAmmo);
-        window.__currentWeapon = id;
-      }
-    });
-  }
-
-  if (hud.fireHeld && !hud.bagOpen && !hud.settingsOpen) {
-    const t = performance.now() * 0.001;
-    if (weapons.tryShoot(t)) {
-      const inst = weapons.getCurrent();
-      if (inst) {
-        hud.updateAmmo(inst.ammo, inst.maxAmmo);
-        player.pitch += inst.cfg.recoilPitch;
-        player.score += 1;
-        hud.updateScore(player.score);
-      }
-    }
-  }
-
-  if (hud.adsHeld && !weapons.isADS) {
-    hud.onADS(true);
-  } else if (!hud.adsHeld && weapons.isADS) {
-    hud.onADS(false);
-  }
+  updatePlayer(dt);
+  weaponSystem.update(dt);
+  npcSystem.update(dt, player.position);
+  phoneUI.setPlayerPos(player.position.x, player.position.z);
 
   renderer.render(scene, camera);
 }
 
-// ---------- YENİDEN BOYUTLANDIRMA ----------
-function onResize() {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
-  renderer.setSize(w, h);
-}
-window.addEventListener('resize', onResize);
-window.addEventListener('orientationchange', () => setTimeout(onResize, 100));
-
-// ---------- BAŞLAT ----------
 animate();
-setTimeout(() => {
-  refreshBagItems();
-  hud.updateHP(player.hp);
-  hud.updateScore(player.score);
-}, 500);
 
-setInterval(refreshBagItems, 2000);
+// ============================================================
+// 11. PENCERE BOYUTU
+// ============================================================
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
 
-console.log('[main] FPS oyunu başlatıldı.');
+// ============================================================
+// 12. HUD / SKOR BAĞLANTISI (opsiyonel)
+// ============================================================
+window.__fpsUI = window.__fpsUI || {
+  updateWeaponName(name) {
+    const el = document.querySelector('#weapon-name, #weaponName');
+    if (el) el.textContent = name;
+  },
+  updateAmmo(ammo, max) {
+    const el = document.querySelector('#ammo, #ammo-count');
+    if (el) el.textContent = `${ammo}/${max}`;
+  },
+  updateScore(score) {
+    const el = document.querySelector('#score, #skor');
+    if (el) el.textContent = `SKOR ${score}`;
+  },
+  damagePlayer(amount) {
+    window.__playerHP = Math.max(0, (window.__playerHP ?? 100) - amount);
+    const el = document.querySelector('#hp, #health');
+    if (el) el.textContent = `HP ${window.__playerHP}`;
+  }
+};
+
+// ============================================================
+// 13. TEST KOMUTLARI (Konsol)
+// ============================================================
+window.__spawnNPC = (n = 1) => {
+  npcSystem.spawnCount(n, player.position);
+  console.log(`${n} NPC çağrıldı`);
+};
+window.__clearNPCs = () => {
+  for (const npc of [...npcSystem.npcs]) npcSystem.scene.remove(npc.object);
+  npcSystem.npcs.length = 0;
+};
+window.__teleport = (x, y, z) => {
+  player.position.set(x, y, z);
+};
