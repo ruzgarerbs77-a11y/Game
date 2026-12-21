@@ -1,4 +1,4 @@
-// weapons.js — FPS silah sistemi (temiz elde tutuş, akıcı şarjör değişimi, AKM + Glock)
+// weapons.js — FPS silah sistemi (glock_rig.glb + AKM, şarjör/ateş/ADS animasyonlu, tam sürüm)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -7,20 +7,20 @@ export const ANIM_ALIASES = {
   glock: {
     idle:   ['idle', 'glock_idle', 'gun_idle', 'arm_idle', 'rest', 'pose', 'stand'],
     shoot:  ['shoot', 'fire', 'glock_shoot', 'glock_fire', 'attack', 'shot', 'trigger'],
-    reload: ['reload', 'glock_reload', 'mag'],
-    grip:   ['grip', 'ads', 'aim', 'ironsight'],
-    walk:   ['walk', 'walk_01'],
-    run:    ['run', 'sprint', 'run_01'],
-    jump:   ['jump', 'air', 'leap']
+    reload: ['reload', 'glock_reload', 'reload_01', 'mag', 'magazine'],
+    grip:   ['grip', 'ads', 'aim', 'glock_aim', 'ironsight'],
+    walk:   ['walk', 'glock_walk', 'walk_01'],
+    run:    ['run', 'glock_run', 'sprint', 'run_01'],
+    jump:   ['jump', 'glock_jump', 'air', 'leap']
   },
   akm: {
-    idle:   ['idle', 'akm_idle', 'ak_idle', 'rifle_idle', 'rest', 'pose', 'stand'],
-    shoot:  ['shoot', 'fire', 'akm_shoot', 'ak_fire', 'rifle_shoot', 'attack'],
-    reload: ['reload', 'akm_reload', 'rifle_reload'],
-    grip:   ['grip', 'ads', 'aim'],
-    walk:   ['walk', 'walk_01'],
-    run:    ['run', 'sprint', 'run_01'],
-    jump:   ['jump', 'air', 'leap']
+    idle:   ['idle', 'akm_idle', 'ak_idle', 'ak47_idle', 'rifle_idle', 'rest', 'pose', 'stand'],
+    shoot:  ['shoot', 'fire', 'akm_shoot', 'ak_fire', 'ak47_shoot', 'rifle_shoot', 'attack'],
+    reload: ['reload', 'akm_reload', 'ak_reload', 'ak47_reload', 'rifle_reload', 'mag'],
+    grip:   ['grip', 'ads', 'aim', 'akm_aim', 'ak47_aim'],
+    walk:   ['walk', 'akm_walk', 'ak_walk', 'walk_01'],
+    run:    ['run', 'akm_run', 'ak_run', 'sprint', 'run_01'],
+    jump:   ['jump', 'akm_jump', 'ak_jump', 'air', 'leap']
   }
 };
 
@@ -36,19 +36,22 @@ export const WEAPON_CONFIG = {
     id: 'glock',
     enabled: true,
     displayName: 'Glock 19',
-    modelFile: null, // Eski/bozuk GLB ile çakışmayı önlemek için kapalı
+    modelFile: './glock_rig.glb',
+    fallbackFiles: ['./glock.glb', './Rigged Glock 19 by PuKkBuMXDD - gDhOo5jkNX.glb'],
     magSize: 12,
     fireRate: 0.16,
     damage: 25,
-    reloadTime: 1.35,
+    reloadTime: 1.45,
     adsFov: 55,
     normalFov: 75,
-    recoilPitch: 0.04,
-    recoilYaw: 0.012,
+    recoilPitch: 0.045,
+    recoilYaw: 0.015,
     sound: 'glock',
 
-    position: [0.23, -0.19, -0.46],
-    rotation: [0, 0, 0],
+    // Sağ-alt FPS tutuşu (iki kollu modelde yana kaymayı önlemek için dengeli)
+    position: [0.20, -0.24, -0.46],
+    // Model yan bakıyorsa 0, Math.PI / 2, -Math.PI / 2 veya Math.PI deneyebilirsin
+    rotation: [0, Math.PI / 2, 0],
     scale: 1.0,
     zPush: 0.0
   },
@@ -57,38 +60,39 @@ export const WEAPON_CONFIG = {
     enabled: true,
     displayName: 'AKM',
     modelFile: './akm_rig.glb',
+    fallbackFiles: ['./akm.glb', './ak47_rig.glb'],
     magSize: 30,
     fireRate: 0.11,
     damage: 32,
-    reloadTime: 1.9,
+    reloadTime: 2.0,
     adsFov: 50,
     normalFov: 75,
-    recoilPitch: 0.06,
-    recoilYaw: 0.02,
+    recoilPitch: 0.065,
+    recoilYaw: 0.022,
     sound: 'akm',
 
-    position: [0.26, -0.21, -0.52],
-    rotation: [0, 0, 0],
+    position: [0.22, -0.25, -0.52],
+    rotation: [0, Math.PI / 2, 0],
     scale: 1.0,
     zPush: 0.0
   }
 };
 
-const TARGET_LENGTH = 0.48;
+const TARGET_LENGTH = 0.56;
 
 function buildProceduralWeapon(id) {
   const group = new THREE.Group();
   const isAK = id === 'akm';
 
   const metalMat = new THREE.MeshStandardMaterial({
-    color: isAK ? 0x26292d : 0x22252a,
-    metalness: 0.72,
-    roughness: 0.32
+    color: isAK ? 0x26292d : 0x23262b,
+    metalness: 0.75,
+    roughness: 0.30
   });
   const slideMat = new THREE.MeshStandardMaterial({
-    color: isAK ? 0x35393f : 0x3d424a,
-    metalness: 0.6,
-    roughness: 0.38
+    color: isAK ? 0x393e45 : 0x454a52,
+    metalness: 0.62,
+    roughness: 0.36
   });
   const gripMat = new THREE.MeshStandardMaterial({
     color: isAK ? 0x7c4520 : 0x2b2e33,
@@ -96,7 +100,6 @@ function buildProceduralWeapon(id) {
     roughness: 0.82
   });
 
-  // Ana gövde / sürgü
   const slide = new THREE.Mesh(
     new THREE.BoxGeometry(isAK ? 0.072 : 0.056, isAK ? 0.085 : 0.068, isAK ? 0.54 : 0.27),
     slideMat
@@ -104,7 +107,6 @@ function buildProceduralWeapon(id) {
   slide.position.set(0, 0.035, isAK ? -0.10 : -0.04);
   group.add(slide);
 
-  // Namlu
   const barrel = new THREE.Mesh(
     new THREE.CylinderGeometry(0.013, 0.015, isAK ? 0.18 : 0.065, 12),
     metalMat
@@ -113,7 +115,6 @@ function buildProceduralWeapon(id) {
   barrel.position.set(0, 0.04, isAK ? -0.43 : -0.19);
   group.add(barrel);
 
-  // Kabza
   const grip = new THREE.Mesh(
     new THREE.BoxGeometry(0.052, 0.155, 0.07),
     gripMat
@@ -122,7 +123,6 @@ function buildProceduralWeapon(id) {
   grip.rotation.x = 0.24;
   group.add(grip);
 
-  // Hareketli şarjör (reload animasyonunda çıkarılıp takılır)
   const magPivot = new THREE.Group();
   magPivot.position.set(0, isAK ? -0.02 : -0.01, isAK ? -0.16 : -0.02);
   const magMesh = new THREE.Mesh(
@@ -136,7 +136,6 @@ function buildProceduralWeapon(id) {
   group.userData.magPivot = magPivot;
 
   if (isAK) {
-    // El kundağı + dipçik
     const handguard = new THREE.Mesh(
       new THREE.BoxGeometry(0.068, 0.065, 0.22),
       gripMat
@@ -152,7 +151,6 @@ function buildProceduralWeapon(id) {
     group.add(stock);
   }
 
-  // Namlu ateş flaşı
   const flashMat = new THREE.MeshBasicMaterial({
     color: 0xffbe3b,
     transparent: true,
@@ -184,13 +182,16 @@ export class WeaponSystem {
       this.camera.add(this.rigRoot);
     }
 
-    this.basePos = new THREE.Vector3(0.23, -0.19, -0.46);
+    this.basePos = new THREE.Vector3(0.20, -0.24, -0.46);
+    this.baseRot = new THREE.Euler(0, Math.PI / 2, 0);
+
     this.recoilOffset = 0;
     this.recoilPitch = 0;
     this.flashTimer = 0;
     this.reloadProgress = 0;
     this.walkTime = 0;
     this.moveSpeed = 0;
+    this.movementState = 'idle';
 
     this.isReloading = false;
     this.reloadTimer = null;
@@ -213,6 +214,19 @@ export class WeaponSystem {
     }
   }
 
+  async _tryLoadGLTF(candidates) {
+    for (const file of candidates) {
+      if (!file) continue;
+      try {
+        const gltf = await this.loader.loadAsync(encodeURI(file));
+        return { gltf, file };
+      } catch (e) {
+        // sıradaki adaya geç
+      }
+    }
+    return null;
+  }
+
   async _loadWeapon(id) {
     const cfg = WEAPON_CONFIG[id];
     const inst = {
@@ -228,65 +242,78 @@ export class WeaponSystem {
       root: new THREE.Group(),
       pivot: new THREE.Group(),
       model: null,
+      magCandidate: null,
       extraMixers: [],
       extraObjects: []
     };
     this.weapons[id] = inst;
 
-    let loadedExternal = false;
+    const candidates = [cfg.modelFile, ...(cfg.fallbackFiles || [])];
+    const loaded = await this._tryLoadGLTF(candidates);
 
-    if (cfg.modelFile) {
-      try {
-        const gltf = await this.loader.loadAsync(encodeURI(cfg.modelFile));
-        inst.gltf = gltf;
-        const model = gltf.scene;
+    if (loaded) {
+      const { gltf, file } = loaded;
+      inst.gltf = gltf;
+      const model = gltf.scene;
 
-        model.traverse(o => {
-          if (o.isMesh || o.isSkinnedMesh) {
-            o.frustumCulled = false;
-            o.castShadow = false;
-            o.receiveShadow = false;
-            o.visible = true;
-            if (o.material) {
-              const mats = Array.isArray(o.material) ? o.material : [o.material];
-              mats.forEach(m => {
-                if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
-                m.depthTest = true;
-                m.depthWrite = true;
-              });
-            }
+      const seenMeshNames = new Set();
+      model.traverse(o => {
+        if (o.isMesh || o.isSkinnedMesh) {
+          o.frustumCulled = false;
+          o.castShadow = false;
+          o.receiveShadow = false;
+          o.visible = true;
+          if (o.name && seenMeshNames.has(o.name)) {
+            o.visible = false;
+          } else if (o.name) {
+            seenMeshNames.add(o.name);
           }
-        });
+          if (!inst.magCandidate && o.name && /mag|clip|ammo/i.test(o.name)) {
+            inst.magCandidate = o;
+          }
+          if (o.material) {
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            mats.forEach(m => {
+              if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
+              m.depthTest = true;
+              m.depthWrite = true;
+            });
+          }
+        }
+      });
 
-        model.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(model);
-        const size = box.getSize(new THREE.Vector3());
-        const maxDim = Math.max(size.x, size.y, size.z);
-        let scale = maxDim > 0.0001 ? TARGET_LENGTH / maxDim : 0.01;
-        if (!isFinite(scale) || scale <= 0) scale = 0.01;
-        scale = Math.max(0.0005, Math.min(scale, 500)) * (cfg.scale || 1.0);
+      model.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model);
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+      const maxDim = Math.max(size.x, size.y, size.z);
+      let scale = maxDim > 0.0001 ? TARGET_LENGTH / maxDim : 0.01;
+      if (!isFinite(scale) || scale <= 0) scale = 0.01;
+      scale = Math.max(0.0005, Math.min(scale, 500)) * (cfg.scale || 1.0);
 
-        model.scale.setScalar(scale);
-        model.position.set(0, 0, 0);
-        model.rotation.set(0, 0, 0);
+      model.scale.setScalar(scale);
+      // Merkez kayıklığını hafifçe dengele (kabza/kol sahneden kopmasın)
+      model.position.set(
+        -center.x * scale * 0.35,
+        -center.y * scale * 0.25,
+        -center.z * scale * 0.35
+      );
+      model.rotation.set(0, 0, 0);
 
-        inst.pivot.add(model);
-        const rot = cfg.rotation || [0, 0, 0];
-        inst.pivot.rotation.set(rot[0], rot[1], rot[2]);
-        inst.pivot.position.set(0, 0, cfg.zPush || 0);
-        inst.root.add(inst.pivot);
-        inst.model = model;
+      inst.pivot.add(model);
+      const rot = cfg.rotation || [0, Math.PI / 2, 0];
+      inst.pivot.rotation.set(rot[0], rot[1], rot[2]);
+      inst.pivot.position.set(0, 0, cfg.zPush || 0);
+      inst.root.add(inst.pivot);
+      inst.model = model;
 
-        inst.mixer = new THREE.AnimationMixer(model);
-        this._mapAnimations(inst, gltf.animations, cfg.id);
-        this.debugLog.push(`[${id}] GLB yüklendi`);
-        loadedExternal = true;
-      } catch (e) {
-        this.debugLog.push(`[${id}] GLB yok -> procedural FPS modeli`);
-      }
-    }
+      inst.mixer = new THREE.AnimationMixer(model);
+      this._mapAnimations(inst, gltf.animations, cfg.id);
 
-    if (!loadedExternal) {
+      const clipNames = gltf.animations.map(c => c.name);
+      this.debugLog.push(`[${id}] ${file} | clips: ${clipNames.join(', ') || '(yok)'}`);
+      await this._loadExtraParts(inst);
+    } else {
       const model = buildProceduralWeapon(id);
       inst.pivot.add(model);
       const rot = cfg.rotation || [0, 0, 0];
@@ -294,7 +321,7 @@ export class WeaponSystem {
       inst.pivot.position.set(0, 0, cfg.zPush || 0);
       inst.root.add(inst.pivot);
       inst.model = model;
-      this.debugLog.push(`[${id}] temiz FPS modeli aktif`);
+      this.debugLog.push(`[${id}] GLB bulunamadı -> procedural FPS modeli`);
     }
 
     this.rigRoot.add(inst.root);
@@ -321,6 +348,34 @@ export class WeaponSystem {
         inst.actions[slot] = action;
       }
     }
+
+    if (inst.actions.idle) {
+      inst.actions.idle.play();
+      inst.activeAction = inst.actions.idle;
+      inst.currentSlot = 'idle';
+    }
+  }
+
+  async _loadExtraParts(inst) {
+    const parts = EXTRA_PARTS[inst.id] || [];
+    for (const part of parts) {
+      try {
+        const gltf = await this.loader.loadAsync(encodeURI(part.file));
+        const obj = gltf.scene;
+        if (inst.model) {
+          obj.scale.copy(inst.model.scale);
+          obj.rotation.copy(inst.model.rotation);
+          obj.position.copy(inst.model.position);
+        }
+        inst.pivot.add(obj);
+        inst.extraObjects.push(obj);
+        if (gltf.animations && gltf.animations.length > 0) {
+          const em = new THREE.AnimationMixer(obj);
+          gltf.animations.forEach(c => em.clipAction(c).play());
+          inst.extraMixers.push(em);
+        }
+      } catch (e) {}
+    }
   }
 
   equip(id) {
@@ -337,10 +392,15 @@ export class WeaponSystem {
     inst.root.visible = true;
 
     const cfg = inst.cfg;
-    const p = cfg.position || [0.23, -0.19, -0.46];
+    const p = cfg.position || [0.20, -0.24, -0.46];
+    const r = cfg.rotation || [0, Math.PI / 2, 0];
     this.basePos.set(p[0], p[1], p[2]);
+    this.baseRot.set(r[0], r[1], r[2]);
+
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
+    inst.pivot.rotation.copy(this.baseRot);
+
     this.recoilOffset = 0;
     this.recoilPitch = 0;
     this.reloadProgress = 0;
@@ -350,6 +410,14 @@ export class WeaponSystem {
       this.reloadTimer = null;
     }
     this.isReloading = false;
+
+    if (inst.mixer) inst.mixer.stopAllAction();
+    inst.activeAction = null;
+    inst.currentSlot = 'idle';
+    if (inst.actions.idle) {
+      inst.actions.idle.reset().play();
+      inst.activeAction = inst.actions.idle;
+    }
 
     window.__currentWeapon = id;
     if (window.__fpsUI) {
@@ -362,10 +430,32 @@ export class WeaponSystem {
     return this.currentId ? this.weapons[this.currentId] : null;
   }
 
+  _playMixerSlot(inst, slot, once = false) {
+    if (!inst || !inst.mixer || !inst.actions[slot]) return false;
+    const act = inst.actions[slot];
+    if (inst.activeAction && inst.activeAction !== act) {
+      inst.activeAction.stop();
+    }
+    act.loop = once ? THREE.LoopOnce : THREE.LoopRepeat;
+    act.clampWhenFinished = false;
+    act.reset().play();
+    inst.activeAction = act;
+    inst.currentSlot = slot;
+    return true;
+  }
+
   setMovementState(state) {
-    if (state === 'run') this.moveSpeed = 1.6;
+    this.movementState = state;
+    if (state === 'run') this.moveSpeed = 1.65;
     else if (state === 'walk') this.moveSpeed = 1.0;
     else this.moveSpeed = 0;
+
+    const inst = this.getCurrent();
+    if (!inst || this.isReloading) return;
+    if (state === 'jump' && inst.actions.jump) this._playMixerSlot(inst, 'jump', true);
+    else if (inst.actions[state]) this._playMixerSlot(inst, state, false);
+    else if (state === 'run' && inst.actions.walk) this._playMixerSlot(inst, 'walk', false);
+    else if (inst.actions.idle && inst.currentSlot !== 'idle') this._playMixerSlot(inst, 'idle', false);
   }
 
   tryShoot(now) {
@@ -376,7 +466,7 @@ export class WeaponSystem {
     this.lastShot = now;
     inst.ammo--;
 
-    this.recoilOffset = 0.08;
+    this.recoilOffset = 0.085;
     this.recoilPitch = inst.cfg.recoilPitch * 2.2;
     this.flashTimer = 0.055;
 
@@ -384,6 +474,23 @@ export class WeaponSystem {
     if (flash && flash.material) {
       flash.material.opacity = 0.95;
       flash.rotation.z = Math.random() * Math.PI * 2;
+    }
+
+    if (inst.actions.shoot && inst.mixer) {
+      const shootAct = inst.actions.shoot;
+      this._playMixerSlot(inst, 'shoot', true);
+      const onFinish = (e) => {
+        if (e.action === shootAct) {
+          inst.mixer.removeEventListener('finished', onFinish);
+          shootAct.stop();
+          inst.activeAction = null;
+          inst.currentSlot = 'idle';
+          if (!this.isReloading && this.getCurrent() === inst && inst.actions.idle) {
+            this._playMixerSlot(inst, 'idle', false);
+          }
+        }
+      };
+      inst.mixer.addEventListener('finished', onFinish);
     }
 
     if (this.audio) {
@@ -399,19 +506,30 @@ export class WeaponSystem {
     this.isReloading = true;
     this.reloadProgress = 0;
 
+    if (inst.actions.reload && inst.mixer) {
+      this._playMixerSlot(inst, 'reload', true);
+    }
+
     if (this.reloadTimer) clearTimeout(this.reloadTimer);
     this.reloadTimer = setTimeout(() => {
       inst.ammo = inst.maxAmmo;
       this.reloadTimer = null;
       this.isReloading = false;
       this.reloadProgress = 0;
+      if (inst.mixer && inst.actions.reload) inst.actions.reload.stop();
+      if (inst.actions.idle && inst.mixer) this._playMixerSlot(inst, 'idle', false);
       if (window.__fpsUI) window.__fpsUI.updateAmmo(inst.ammo, inst.maxAmmo);
     }, inst.cfg.reloadTime * 1000);
+
     if (window.__fpsUI) window.__fpsUI.updateAmmo(inst.ammo, inst.maxAmmo);
   }
 
   setADS(active) {
     this.isADS = active;
+    const inst = this.getCurrent();
+    if (!inst || this.isReloading) return;
+    if (active && inst.actions.grip) this._playMixerSlot(inst, 'grip', false);
+    else if (!active && inst.actions.idle) this._playMixerSlot(inst, 'idle', false);
   }
 
   update(dt) {
@@ -419,12 +537,11 @@ export class WeaponSystem {
     if (!inst) return;
 
     if (inst.mixer) inst.mixer.update(dt);
+    for (const em of inst.extraMixers) em.update(dt);
 
-    // Geri tepme yumuşak dönüşü
     this.recoilOffset = THREE.MathUtils.lerp(this.recoilOffset, 0, Math.min(1, dt * 18));
     this.recoilPitch = THREE.MathUtils.lerp(this.recoilPitch, 0, Math.min(1, dt * 16));
 
-    // Hafif yürüme nefes/sallanması
     let bobX = 0;
     let bobY = 0;
     if (this.moveSpeed > 0 && !this.isADS && !this.isReloading) {
@@ -433,11 +550,10 @@ export class WeaponSystem {
       bobY = Math.abs(Math.sin(this.walkTime)) * 0.012;
     }
 
-    // ADS (nişan) geçişi
     const targetPos = this.basePos.clone();
     if (this.isADS && !this.isReloading) {
       targetPos.x = 0.0;
-      targetPos.y = -0.135;
+      targetPos.y = -0.145;
       targetPos.z = -0.37;
     }
     targetPos.x += bobX;
@@ -446,30 +562,44 @@ export class WeaponSystem {
 
     this.rigRoot.position.lerp(targetPos, Math.min(1, dt * 16));
 
-    // Şarjör değiştirme animasyonu (0 -> 0.5 çıkar, 0.5 -> 1 tak)
     const magPivot = inst.model && inst.model.userData ? inst.model.userData.magPivot : null;
+    const hasReloadClip = Boolean(inst.actions && inst.actions.reload);
+
     if (this.isReloading) {
-      const dur = inst.cfg.reloadTime || 1.35;
+      const dur = inst.cfg.reloadTime || 1.45;
       this.reloadProgress = Math.min(1, this.reloadProgress + dt / dur);
       const p = this.reloadProgress;
-      const dropCurve = p < 0.5 ? p * 2 : (1 - p) * 2; // 0 -> 1 -> 0
+      const dropCurve = p < 0.5 ? p * 2 : (1 - p) * 2;
 
-      inst.pivot.rotation.x = -0.45 * Math.sin(p * Math.PI);
-      inst.pivot.rotation.z = 0.35 * Math.sin(p * Math.PI);
+      // GLB'de reload klibi yoksa prosedürel eğilme + şarjör düşürme devreye girer
+      if (!hasReloadClip) {
+        inst.pivot.rotation.x = this.baseRot.x - 0.42 * Math.sin(p * Math.PI);
+        inst.pivot.rotation.z = this.baseRot.z + 0.34 * Math.sin(p * Math.PI);
+      }
       if (magPivot) {
         magPivot.position.y = -0.01 - dropCurve * 0.16;
         magPivot.rotation.x = dropCurve * 0.35;
       }
+      if (inst.magCandidate) {
+        inst.magCandidate.position.y = -dropCurve * 0.12;
+      }
     } else {
-      inst.pivot.rotation.x = THREE.MathUtils.lerp(inst.pivot.rotation.x, this.recoilPitch, Math.min(1, dt * 18));
-      inst.pivot.rotation.z = THREE.MathUtils.lerp(inst.pivot.rotation.z, 0, Math.min(1, dt * 18));
+      const targetX = this.baseRot.x + this.recoilPitch;
+      const targetY = this.baseRot.y;
+      const targetZ = this.baseRot.z;
+      inst.pivot.rotation.x = THREE.MathUtils.lerp(inst.pivot.rotation.x, targetX, Math.min(1, dt * 18));
+      inst.pivot.rotation.y = THREE.MathUtils.lerp(inst.pivot.rotation.y, targetY, Math.min(1, dt * 18));
+      inst.pivot.rotation.z = THREE.MathUtils.lerp(inst.pivot.rotation.z, targetZ, Math.min(1, dt * 18));
+
       if (magPivot) {
         magPivot.position.y = THREE.MathUtils.lerp(magPivot.position.y, -0.01, Math.min(1, dt * 16));
         magPivot.rotation.x = THREE.MathUtils.lerp(magPivot.rotation.x, 0, Math.min(1, dt * 16));
       }
+      if (inst.magCandidate) {
+        inst.magCandidate.position.y = THREE.MathUtils.lerp(inst.magCandidate.position.y, 0, Math.min(1, dt * 16));
+      }
     }
 
-    // Namlu flaşı sönümü
     const flash = inst.model && inst.model.userData ? inst.model.userData.flash : null;
     if (flash && flash.material) {
       if (this.flashTimer > 0) {
