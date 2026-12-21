@@ -1,7 +1,4 @@
-// weapons.js — FPS silah sistemi (düzeltilmiş)
-// - weaponGroup (rigRoot) doğrudan camera'ya bağlı
-// - Her silah için ayrı offset / rotation / scale / zPush ayarı
-// - Kolların kesik arka kısmı ekran dışında kalacak şekilde hizalanır
+// weapons.js — FPS silah sistemi (tam, eksiksiz, eksen düzeltmeli)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -34,8 +31,6 @@ export const EXTRA_PARTS = {
   glock: []
 };
 
-// Her silah için ayrı pozisyon / dönüş / ölçek ayarı
-// Not: Model hala sola/sağa bakıyorsa rotation[1] değerini -Math.PI/2, Math.PI/2 veya Math.PI yap.
 export const WEAPON_CONFIG = {
   glock: {
     id: 'glock',
@@ -51,8 +46,9 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.012,
     sound: 'glock',
 
-    position: [0.22, -0.24, -0.34],
-    rotation: [0, -Math.PI / 2, 0],
+    // Sağ-alt hiza + dik duruş için X/Z eksen düzeltmesi
+    position: [0.34, -0.25, -0.38],
+    rotation: [0, -Math.PI / 2, Math.PI / 2],
     scale: 1.0,
     zPush: 0.08
   },
@@ -70,8 +66,8 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.02,
     sound: 'akm',
 
-    position: [0.25, -0.26, -0.40],
-    rotation: [0, -Math.PI / 2, 0],
+    position: [0.36, -0.27, -0.44],
+    rotation: [0, -Math.PI / 2, Math.PI / 2],
     scale: 1.0,
     zPush: 0.10
   }
@@ -96,7 +92,7 @@ export class WeaponSystem {
       this.camera.add(this.rigRoot);
     }
 
-    this.basePos = new THREE.Vector3(0.22, -0.24, -0.34);
+    this.basePos = new THREE.Vector3(0.34, -0.25, -0.38);
 
     this.isReloading = false;
     this.reloadTimer = null;
@@ -139,7 +135,6 @@ export class WeaponSystem {
       inst.gltf = gltf;
       const model = gltf.scene;
 
-      // 1) Otomatik normalize
       model.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(model);
       const size = box.getSize(new THREE.Vector3());
@@ -152,19 +147,15 @@ export class WeaponSystem {
       model.scale.setScalar(scale);
       model.updateMatrixWorld(true);
 
-      // 2) Merkezi orijine getir
       const box2 = new THREE.Box3().setFromObject(model);
       const center2 = box2.getCenter(new THREE.Vector3());
       model.position.sub(center2);
 
-      // 3) Silah bazlı dönüş (namlu ileri baksın)
       const rot = cfg.rotation || [0, 0, 0];
       model.rotation.set(rot[0], rot[1], rot[2]);
 
-      // 4) Kolların kesik arka kısmını ekran dışına it
       model.position.z += (cfg.zPush || 0);
 
-      // 5) Mesh ayarları
       model.traverse(o => {
         if (o.isMesh) {
           o.frustumCulled = false;
@@ -184,7 +175,6 @@ export class WeaponSystem {
       inst.root.add(model);
       inst.model = model;
 
-      // 6) Animasyon mixer
       inst.mixer = new THREE.AnimationMixer(model);
 
       const clipNames = gltf.animations.map(c => c.name);
@@ -270,7 +260,7 @@ export class WeaponSystem {
     inst.root.visible = true;
 
     const cfg = inst.cfg;
-    const p = cfg.position || [0.22, -0.24, -0.34];
+    const p = cfg.position || [0.34, -0.25, -0.38];
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
