@@ -1,4 +1,4 @@
-// weapons.js — Büyük silah + gerçekçi FOV + belirgin recoil
+// weapons.js — Yatay ve normal boyutlu tam sürüm
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -40,16 +40,16 @@ export const WEAPON_CONFIG = {
     fireRate: 0.16,
     damage: 25,
     reloadTime: 1.5,
-    adsFov: 60,             // ✅ daha gerçekçi (55 → 60)
+    adsFov: 60,
     normalFov: 75,
     recoilPitch: 0.075,
     recoilYaw: 0.02,
     recoilKick: 0.15,
     sound: 'glock',
-    position: [0.25, -0.22, -0.45],
+    position: [0.24, -0.22, -0.48],
     yawDeg: 0,
-    rigFix: { x: 0, y: 0, z: 90 },
-    scale: 1.85,            // ✅ büyütüldü (1.55 → 1.85)
+    rigFix: { x: 0, y: 180, z: 0 }, // ✅ Yatay düzeltme
+    scale: 0.95,                     // ✅ Normal boyut
     zPush: 0.0
   },
   akm: {
@@ -62,16 +62,16 @@ export const WEAPON_CONFIG = {
     fireRate: 0.11,
     damage: 32,
     reloadTime: 2.05,
-    adsFov: 55,             // ✅ 50 → 55 (gerçekçi, aşırı zoom yok)
+    adsFov: 55,
     normalFov: 75,
     recoilPitch: 0.10,
     recoilYaw: 0.028,
     recoilKick: 0.19,
     sound: 'akm',
-    position: [0.27, -0.23, -0.48],
+    position: [0.26, -0.23, -0.50],
     yawDeg: 0,
-    rigFix: { x: 0, y: 0, z: 90 },
-    scale: 2.05,            // ✅ büyütüldü (1.55 → 2.05), AK daha uzun olduğu için
+    rigFix: { x: 0, y: 180, z: 0 }, // ✅ Yatay düzeltme
+    scale: 1.05,                     // ✅ Normal boyut
     zPush: 0.0
   }
 };
@@ -136,7 +136,7 @@ export class WeaponSystem {
     this.rigRoot.name = 'WeaponRigRoot';
     this._ensureCameraAttachment();
 
-    this.basePos = new THREE.Vector3(0.25, -0.22, -0.45);
+    this.basePos = new THREE.Vector3(0.24, -0.22, -0.48);
     this.recoilOffset = 0;
     this.recoilPitch = 0;
     this.flashTimer = 0;
@@ -164,8 +164,9 @@ export class WeaponSystem {
     if (!dp) return;
     dp.classList.remove('hidden');
     const curId = this.currentId || 'glock';
+    const cfg = WEAPON_CONFIG[curId] || {};
     const lines = this.debugLog.slice(-3);
-    lines.push(`[KİLİTLİ] ${curId} yaw=0`);
+    lines.push(`[${curId}] yaw=0 fixY=${cfg.rigFix?.y ?? 0} scale=${cfg.scale}`);
     dp.textContent = lines.join('\n');
   }
 
@@ -326,7 +327,7 @@ export class WeaponSystem {
     inst.root.visible = true;
 
     const cfg = inst.cfg;
-    const p = cfg.position || [0.25, -0.22, -0.45];
+    const p = cfg.position || [0.24, -0.22, -0.48];
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
