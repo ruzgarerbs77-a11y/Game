@@ -1,4 +1,4 @@
-// weapons.js — Tam düzenlenmiş sürüm (Ses hatası yok, silah havaya bakmaz, telefon gömülü)
+// weapons.js — Tam düzenlenmiş, silah görünürlüğü garantili, telefon gömülü
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -28,7 +28,7 @@ export const SLOT_NAMES = ['idle', 'shoot', 'reload', 'grip', 'walk', 'run', 'ju
 export const EXTRA_PARTS = { akm: [], glock: [] };
 
 const DEG_STEPS = [0, 90, 180, 270];
-const STORAGE_KEY = 'fps_yaw_deg_v12';
+const STORAGE_KEY = 'fps_yaw_deg_v15';
 
 function loadSavedYaw() {
   try {
@@ -59,8 +59,8 @@ export const WEAPON_CONFIG = {
     sound: 'glock',
     position: [0.22, -0.20, -0.48],
     yawDeg: 0,
-    rigFix: { x: 0, y: 0, z: 0 }, // ✅ Model rotasyonu main.js'de sabitleniyor
-    modelRot: { x: -Math.PI / 2, y: 0, z: 0 }, // ✅ Silahı yatay hale getirir
+    rigFix: { x: 0, y: 0, z: 0 },     // K ile döner
+    modelRot: { x: -Math.PI / 2, y: 0, z: 0 }, // Silahı yatay tutar
     scale: 0.60,
     zPush: 0.0
   },
@@ -92,22 +92,14 @@ export const WEAPON_CONFIG = {
 const TARGET_LENGTH = 0.54;
 function degToRad(deg) { return (deg * Math.PI) / 180; }
 
-// ============================================================
-// GÜVENLİ SES ÜRETİCİ (Web Audio API)
-// ============================================================
+// GÜVENLİ SES
 class SafeAudio {
-  constructor() {
-    this.ctx = null;
-    this.ready = false;
-  }
+  constructor() { this.ctx = null; this.ready = false; }
   _ensure() {
     if (this.ready) return;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
-      if (AC) {
-        this.ctx = new AC();
-        this.ready = true;
-      }
+      if (AC) { this.ctx = new AC(); this.ready = true; }
     } catch (e) {}
   }
   _playBurst(freq, dur, gainVal = 0.15) {
@@ -167,9 +159,7 @@ function buildMagProxy() {
   return g;
 }
 
-// ============================================================
-// GÖMÜLÜ TELEFON UI
-// ============================================================
+// GÖMÜLÜ TELEFON
 function createPhoneUI(npcSystem) {
   const phone = document.createElement('div');
   phone.id = 'phone-ui';
@@ -256,14 +246,10 @@ function createPhoneUI(npcSystem) {
   };
 }
 
-// ============================================================
-// WEAPON SYSTEM
-// ============================================================
 export class WeaponSystem {
   constructor(scene, camera, audio, collision) {
     this.scene = scene;
     this.camera = camera;
-    // ✅ AudioSystem hatasını çözen kısım
     this.audio = (audio && typeof audio.playGlock === 'function') ? audio : new SafeAudio();
     this.collision = collision;
     this.loader = new GLTFLoader();
@@ -388,10 +374,8 @@ export class WeaponSystem {
     inst.orientGroup.rotation.copy(euler);
     inst.orientGroup.quaternion.setFromEuler(euler);
 
-    // ✅ Model rotasyonunu her seferinde sabitle (yukarı bakmayı engeller)
-    if (inst.model && cfg.modelRot) {
-      inst.model.rotation.set(cfg.modelRot.x, cfg.modelRot.y, cfg.modelRot.z);
-    }
+    // Model rotasyonunu SADECE yüklemede bir kez uygula, burada tekrar sıfırlama!
+    // (silahların kaybolmasını engeller)
   }
 
   setYawDeg(deg, id = this.currentId) {
@@ -479,7 +463,7 @@ export class WeaponSystem {
       model.scale.setScalar(scale);
       model.position.set(-center.x * scale * 0.2, -center.y * scale * 0.15, -center.z * scale * 0.2);
 
-      // ✅ Modelin kendi rotasyonunu hemen uygula
+      // ✅ Model rotasyonu bir kez burada sabitlenir
       if (cfg.modelRot) {
         model.rotation.set(cfg.modelRot.x, cfg.modelRot.y, cfg.modelRot.z);
       }
@@ -505,6 +489,7 @@ export class WeaponSystem {
       this.rigRoot.add(inst.root);
     }
     inst.root.visible = this.currentId === id;
+    inst.model.visible = true; // ✅ garanti görünür
   }
 
   _mapAnimations(inst, animations, weaponId) {
@@ -538,6 +523,7 @@ export class WeaponSystem {
     this.currentId = id;
     const inst = this.weapons[id];
     inst.root.visible = true;
+    inst.model.visible = true;
 
     const cfg = inst.cfg;
     const p = cfg.position || [0.22, -0.20, -0.48];
@@ -593,7 +579,6 @@ export class WeaponSystem {
       inst.actions.shoot.play();
     }
 
-    // ✅ Ses güvenli çağrı
     try {
       if (inst.cfg.sound === 'glock' && this.audio.playGlock) this.audio.playGlock();
       else if (inst.cfg.sound === 'akm' && this.audio.playAKM) this.audio.playAKM();
@@ -669,7 +654,12 @@ export class WeaponSystem {
       if (inst.magProxy) inst.magProxy.visible = false;
     }
 
+    // ✅ Yön kilidi ama modelin rotasyonuna dokunmaz
     this._forceYawOnInstance(inst, this.getYawDeg(inst.id));
+
+    // ✅ Görünürlük garantisi
+    if (inst.root) inst.root.visible = true;
+    if (inst.model) inst.model.visible = true;
 
     const flash = inst.model && inst.model.userData ? inst.model.userData.flash : null;
     if (flash && flash.material) {
