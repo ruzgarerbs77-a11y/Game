@@ -1,4 +1,4 @@
-// weapons.js — FPS silah sistemi (K tuşu ile oto yön çevirme/kayıt + şarjör/ateş/ADS)
+// weapons.js — FPS silah sistemi (180° karşıya hiza + dokunmatik/K döngü + debug panel)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -28,7 +28,7 @@ export const SLOT_NAMES = ['idle', 'shoot', 'reload', 'grip', 'walk', 'run', 'ju
 export const EXTRA_PARTS = { akm: [], glock: [] };
 
 const DEG_STEPS = [0, 90, 180, 270];
-const STORAGE_KEY = 'fps_yaw_deg_v5';
+const STORAGE_KEY = 'fps_yaw_deg_v6';
 
 function loadSavedYaw() {
   try {
@@ -62,7 +62,7 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.015,
     sound: 'glock',
     position: [0.22, -0.20, -0.48],
-    yawDeg: 0,
+    yawDeg: 180,
     scale: 1.0,
     zPush: 0.0
   },
@@ -82,7 +82,7 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.024,
     sound: 'akm',
     position: [0.25, -0.22, -0.54],
-    yawDeg: 0,
+    yawDeg: 180,
     scale: 1.0,
     zPush: 0.0
   }
@@ -170,6 +170,7 @@ export class WeaponSystem {
     window.__fpsWeaponSystem = this;
     window.__fixYaw = () => this.cycleYaw();
     this._bindKeyK();
+    this._bindDebugTap();
   }
 
   _bindKeyK() {
@@ -177,10 +178,28 @@ export class WeaponSystem {
     this._keyKBound = true;
     window.addEventListener('keydown', (e) => {
       if (e.key === 'k' || e.key === 'K') {
-        const deg = this.cycleYaw();
-        console.log(`[K] ${this.currentId} yawDeg=${deg}`);
+        this.cycleYaw();
       }
     });
+  }
+
+  _bindDebugTap() {
+    const dp = document.getElementById('debug-panel');
+    if (!dp || dp.dataset.yawTapBound) return;
+    dp.dataset.yawTapBound = '1';
+    dp.style.pointerEvents = 'auto';
+    dp.addEventListener('click', () => this.cycleYaw());
+  }
+
+  _syncDebugPanel() {
+    const dp = document.getElementById('debug-panel');
+    if (!dp) return;
+    dp.classList.remove('hidden');
+    const curId = this.currentId || 'glock';
+    const curYaw = this.getYawDeg(curId);
+    const lines = this.debugLog.slice(-4);
+    lines.push(`[K / DOKUN] ${curId} yaw=${curYaw}`);
+    dp.textContent = lines.join('\n');
   }
 
   _ensureCameraAttachment() {
@@ -190,24 +209,20 @@ export class WeaponSystem {
   }
 
   getYawDeg(id = this.currentId) {
-    if (!id) return 0;
+    if (!id) return 180;
     if (typeof this.savedYaw[id] === 'number') return this.savedYaw[id];
-    return WEAPON_CONFIG[id]?.yawDeg ?? 0;
+    return WEAPON_CONFIG[id]?.yawDeg ?? 180;
   }
 
   setYawDeg(deg, id = this.currentId) {
-    if (!id || !this.weapons[id]) return 0;
+    if (!id || !this.weapons[id]) return 180;
     const norm = ((deg % 360) + 360) % 360;
     this.savedYaw[id] = norm;
     saveYaw(this.savedYaw);
     const inst = this.weapons[id];
     inst.orientGroup.rotation.set(0, degToRad(norm), 0);
-    this.debugLog.push(`[${id}] K -> yawDeg=${norm}`);
-    const dp = document.getElementById('debug-panel');
-    if (dp) {
-      dp.classList.remove('hidden');
-      dp.textContent = this.debugLog.slice(-6).join('\n');
-    }
+    this.debugLog.push(`[${id}] yaw=${norm}`);
+    this._syncDebugPanel();
     return norm;
   }
 
@@ -224,6 +239,8 @@ export class WeaponSystem {
       if (WEAPON_CONFIG[id].enabled === false) continue;
       await this._loadWeapon(id);
     }
+    this._bindDebugTap();
+    this._syncDebugPanel();
   }
 
   async _tryLoadGLTF(files) {
@@ -298,12 +315,12 @@ export class WeaponSystem {
       inst.model = model;
       inst.mixer = new THREE.AnimationMixer(model);
       this._mapAnimations(inst, gltf.animations, id);
-      this.debugLog.push(`[${id}] ${file} | yawDeg=${yawDeg}`);
+      this.debugLog.push(`[${id}] ${file} | yaw=${yawDeg}`);
     } else {
       const model = buildProceduralWeapon(id);
       inst.pivot.add(model);
       inst.model = model;
-      this.debugLog.push(`[${id}] procedural | yawDeg=${yawDeg}`);
+      this.debugLog.push(`[${id}] procedural | yaw=${yawDeg}`);
     }
 
     const magProxy = buildMagProxy();
@@ -366,6 +383,7 @@ export class WeaponSystem {
       window.__fpsUI.updateWeaponName(cfg.displayName);
       window.__fpsUI.updateAmmo(inst.ammo, inst.maxAmmo);
     }
+    this._syncDebugPanel();
   }
 
   getCurrent() {
