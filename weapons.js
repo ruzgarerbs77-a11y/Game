@@ -1,4 +1,4 @@
-// weapons.js — FPS silah sistemi (quaternion yön kilidi + şarjör/ateş/ADS/AKM tam)
+// weapons.js — FPS silah sistemi (yaw=0.00 takılmasını bitiren tam sürüm)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -46,8 +46,7 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.015,
     sound: 'glock',
     position: [0.22, -0.20, -0.48],
-    // Modelin kendi quaternion/euler düzeltmesi (derece)
-    rotEulerDeg: [0, 0, 0],
+    rotEulerDeg: [0, -90, 0],
     scale: 1.0,
     zPush: 0.0
   },
@@ -67,7 +66,7 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.024,
     sound: 'akm',
     position: [0.25, -0.22, -0.54],
-    rotEulerDeg: [0, 0, 0],
+    rotEulerDeg: [0, -90, 0],
     scale: 1.0,
     zPush: 0.0
   }
@@ -153,6 +152,7 @@ export class WeaponSystem {
 
     window.__fpsWeaponSystem = this;
     window.__fixYaw = () => this.cycleYaw();
+    window.__setWeaponEuler = (x, y, z) => this.setEulerDeg(x, y, z);
   }
 
   _ensureCameraAttachment() {
@@ -162,19 +162,25 @@ export class WeaponSystem {
   }
 
   _applyEulerToOrient(inst, degArr) {
-    const [rx, ry, rz] = degArr || [0, 0, 0];
+    const [rx, ry, rz] = degArr || [0, -90, 0];
     const euler = new THREE.Euler(degToRad(rx), degToRad(ry), degToRad(rz), 'YXZ');
     inst.orientGroup.quaternion.setFromEuler(euler);
+  }
+
+  setEulerDeg(rx, ry, rz, id = this.currentId) {
+    if (!id || !this.weapons[id]) return;
+    const cfg = WEAPON_CONFIG[id];
+    cfg.rotEulerDeg = [rx, ry, rz];
+    this._applyEulerToOrient(this.weapons[id], cfg.rotEulerDeg);
+    this.debugLog.push(`[${id}] euler=${rx},${ry},${rz}`);
   }
 
   setYawDeg(deg, id = this.currentId) {
     if (!id || !this.weapons[id]) return;
     const norm = ((deg % 360) + 360) % 360;
     const cfg = WEAPON_CONFIG[id];
-    const prev = cfg.rotEulerDeg || [0, 0, 0];
-    cfg.rotEulerDeg = [prev[0], norm, prev[2]];
-    this._applyEulerToOrient(this.weapons[id], cfg.rotEulerDeg);
-    this.debugLog.push(`[${id}] yawDeg=${norm}`);
+    const prev = cfg.rotEulerDeg || [0, -90, 0];
+    this.setEulerDeg(prev[0], norm, prev[2], id);
     return norm;
   }
 
