@@ -1,26 +1,26 @@
-// weapons.js — Çift model birleştirmeden, yönü zorla -Z'ye kilitleyen sürüm
+// weapons.js — FPS silah sistemi (tam sürüm, namlu karşıya -Z, şarjör/ateş/ADS/AKM + Glock)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 export const ANIM_ALIASES = {
   glock: {
-    idle:   ['idle', 'glock_idle', 'gun_idle', 'arm_idle', 'rest', 'pose', 'stand'],
-    shoot:  ['shoot', 'fire', 'glock_shoot', 'glock_fire', 'attack', 'shot', 'trigger'],
-    reload: ['reload', 'glock_reload', 'reload_01', 'mag', 'magazine'],
-    grip:   ['grip', 'ads', 'aim', 'glock_aim', 'ironsight'],
-    walk:   ['walk', 'glock_walk', 'walk_01'],
+    idle:   ['idle', 'glock_idle', 'gun_idle', 'arm_idle', 'rest', 'pose', 'stand', 'breathe'],
+    shoot:  ['shoot', 'fire', 'glock_shoot', 'glock_fire', 'attack', 'shot', 'trigger', 'recoil'],
+    reload: ['reload', 'glock_reload', 'reload_01', 'mag', 'magazine', 'ammo_in'],
+    grip:   ['grip', 'ads', 'aim', 'glock_aim', 'ironsight', 'scope'],
+    walk:   ['walk', 'glock_walk', 'walk_01', 'move'],
     run:    ['run', 'glock_run', 'sprint', 'run_01'],
-    jump:   ['jump', 'glock_jump', 'air', 'leap']
+    jump:   ['jump', 'glock_jump', 'air', 'leap', 'fall']
   },
   akm: {
-    idle:   ['idle', 'akm_idle', 'ak_idle', 'ak47_idle', 'rifle_idle', 'rest', 'pose'],
-    shoot:  ['shoot', 'fire', 'akm_shoot', 'ak_fire', 'ak47_shoot', 'attack'],
-    reload: ['reload', 'akm_reload', 'ak_reload', 'ak47_reload', 'mag'],
-    grip:   ['grip', 'ads', 'aim', 'akm_aim', 'ironsight'],
-    walk:   ['walk', 'akm_walk', 'walk_01'],
+    idle:   ['idle', 'akm_idle', 'ak_idle', 'ak47_idle', 'rifle_idle', 'rest', 'pose', 'stand'],
+    shoot:  ['shoot', 'fire', 'akm_shoot', 'ak_fire', 'ak47_shoot', 'rifle_shoot', 'attack'],
+    reload: ['reload', 'akm_reload', 'ak_reload', 'ak47_reload', 'rifle_reload', 'mag'],
+    grip:   ['grip', 'ads', 'aim', 'akm_aim', 'ak47_aim', 'ironsight'],
+    walk:   ['walk', 'akm_walk', 'ak_walk', 'walk_01', 'move'],
     run:    ['run', 'akm_run', 'sprint', 'run_01'],
-    jump:   ['jump', 'akm_jump', 'air', 'leap']
+    jump:   ['jump', 'akm_jump', 'air', 'leap', 'fall']
   }
 };
 
@@ -47,9 +47,8 @@ export const WEAPON_CONFIG = {
     recoilPitch: 0.048,
     recoilYaw: 0.015,
     sound: 'glock',
-    position: [0.20, -0.18, -0.48],
-    // İki kollu modelde yana bakıyorsa buradaki tek değeri değiştir: 0, PI/2, PI, -PI/2
-    lockedYaw: 0,
+    position: [0.22, -0.20, -0.48],
+    lockedYaw: Math.PI,
     scale: 1.0,
     zPush: 0.0
   },
@@ -68,8 +67,8 @@ export const WEAPON_CONFIG = {
     recoilPitch: 0.068,
     recoilYaw: 0.024,
     sound: 'akm',
-    position: [0.22, -0.20, -0.54],
-    lockedYaw: 0,
+    position: [0.25, -0.22, -0.54],
+    lockedYaw: Math.PI,
     scale: 1.0,
     zPush: 0.0
   }
@@ -131,7 +130,7 @@ export class WeaponSystem {
     this.rigRoot.name = 'WeaponRigRoot';
     this._ensureCameraAttachment();
 
-    this.basePos = new THREE.Vector3(0.20, -0.18, -0.48);
+    this.basePos = new THREE.Vector3(0.22, -0.20, -0.48);
     this.recoilOffset = 0;
     this.recoilPitch = 0;
     this.flashTimer = 0;
@@ -332,7 +331,7 @@ export class WeaponSystem {
     inst.root.visible = true;
 
     const cfg = inst.cfg;
-    const p = cfg.position || [0.20, -0.18, -0.48];
+    const p = cfg.position || [0.22, -0.20, -0.48];
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
