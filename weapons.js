@@ -1,4 +1,4 @@
-// weapons.js — Havaya bakma düzeltildi + Telefon gömülü + ÇANTA'ya basınca açılır
+// weapons.js — Tam sürüm (K ile yön düzeltme + küçük silah + gömülü telefon)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -27,7 +27,18 @@ export const ANIM_ALIASES = {
 export const SLOT_NAMES = ['idle', 'shoot', 'reload', 'grip', 'walk', 'run', 'jump'];
 export const EXTRA_PARTS = { akm: [], glock: [] };
 
-const STORAGE_KEY = 'fps_yaw_deg_v9_locked';
+const DEG_STEPS = [0, 90, 180, 270];
+const STORAGE_KEY = 'fps_yaw_deg_v10';
+
+function loadSavedYaw() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (e) { return {}; }
+}
+function saveYaw(map) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(map)); } catch (e) {}
+}
 
 export const WEAPON_CONFIG = {
   glock: {
@@ -46,11 +57,10 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.02,
     recoilKick: 0.15,
     sound: 'glock',
-    position: [0.24, -0.22, -0.48],
+    position: [0.22, -0.20, -0.48],
     yawDeg: 0,
-    // ✅ X ekseninde 90 derece yatırma (model yatık geliyor) + Y 180 ters çevirme
-    rigFix: { x: -90, y: 180, z: 0 },
-    scale: 0.95,
+    rigFix: { x: -90, y: 0, z: 0 }, // X ekseninde düzeltme
+    scale: 0.65,                    // ✅ küçültüldü
     zPush: 0.0
   },
   akm: {
@@ -69,16 +79,15 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.028,
     recoilKick: 0.19,
     sound: 'akm',
-    position: [0.26, -0.23, -0.50],
+    position: [0.24, -0.21, -0.50],
     yawDeg: 0,
-    rigFix: { x: -90, y: 180, z: 0 },
-    scale: 1.05,
+    rigFix: { x: -90, y: 0, z: 0 },
+    scale: 0.72,                    // ✅ küçültüldü
     zPush: 0.0
   }
 };
 
 const TARGET_LENGTH = 0.54;
-
 function degToRad(deg) { return (deg * Math.PI) / 180; }
 
 function buildProceduralWeapon(id) {
@@ -86,16 +95,13 @@ function buildProceduralWeapon(id) {
   const isAK = id === 'akm';
   const bodyMat = new THREE.MeshStandardMaterial({ color: isAK ? 0x2c3036 : 0x25282e, metalness: 0.7, roughness: 0.35 });
   const gripMat = new THREE.MeshStandardMaterial({ color: isAK ? 0x7c4520 : 0x3b4048, metalness: 0.2, roughness: 0.8 });
-
   const slide = new THREE.Mesh(new THREE.BoxGeometry(isAK ? 0.07 : 0.055, isAK ? 0.085 : 0.07, isAK ? 0.52 : 0.26), bodyMat);
   slide.position.set(0, 0.03, isAK ? -0.10 : -0.04);
   group.add(slide);
-
   const grip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.15, 0.07), gripMat);
   grip.position.set(0, -0.065, 0.05);
   grip.rotation.x = 0.22;
   group.add(grip);
-
   const flash = new THREE.Mesh(
     new THREE.ConeGeometry(0.05, 0.14, 8),
     new THREE.MeshBasicMaterial({ color: 0xffbe3b, transparent: true, opacity: 0 })
@@ -119,9 +125,7 @@ function buildMagProxy() {
   return g;
 }
 
-// ============================================================
-// GÖMÜLÜ TELEFON UI (Ayrı dosya gerekmez!)
-// ============================================================
+// GÖMÜLÜ TELEFON UI
 function createPhoneUI(npcSystem) {
   const phone = document.createElement('div');
   phone.id = 'phone-ui';
@@ -130,28 +134,20 @@ function createPhoneUI(npcSystem) {
     background: rgba(0,0,0,0.6); z-index: 99999;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   `;
-
   phone.innerHTML = `
-    <div style="
-      width: 300px; height: 560px; background: #111; border-radius: 36px;
-      border: 3px solid #333; padding: 14px; box-sizing: border-box;
-      display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,0.9);
-    ">
-      <div style="
-        background: #000; border-radius: 24px 24px 8px 8px; flex: 1;
-        display: flex; flex-direction: column; overflow: hidden; border: 1px solid #222;
-      ">
-        <div style="height:32px; display:flex; align-items:center; justify-content:space-between; padding:0 12px; color:#fff; font-size:12px; background:#1a1a1a; flex-shrink:0;">
+    <div style="width:300px;height:560px;background:#111;border-radius:36px;border:3px solid #333;padding:14px;box-sizing:border-box;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,0.9);">
+      <div style="background:#000;border-radius:24px 24px 8px 8px;flex:1;display:flex;flex-direction:column;overflow:hidden;border:1px solid #222;">
+        <div style="height:32px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;color:#fff;font-size:12px;background:#1a1a1a;flex-shrink:0;">
           <span>${new Date().getHours().toString().padStart(2,'0')}:${new Date().getMinutes().toString().padStart(2,'0')}</span>
           <span style="opacity:0.6;">📶 🔋</span>
         </div>
-        <div style="background:#0a0a0a; padding:14px 16px 8px; color:#fff; flex-shrink:0;">
-          <div style="font-size:11px; color:#ff4444; font-weight:600; letter-spacing:1px;">FPS ARENA</div>
-          <div style="font-size:20px; font-weight:700; margin-top:2px;">NPC Çağır</div>
+        <div style="background:#0a0a0a;padding:14px 16px 8px;color:#fff;flex-shrink:0;">
+          <div style="font-size:11px;color:#ff4444;font-weight:600;letter-spacing:1px;">FPS ARENA</div>
+          <div style="font-size:20px;font-weight:700;margin-top:2px;">NPC Çağır</div>
         </div>
-        <div style="flex:1; overflow-y:auto; padding:12px 16px; background:#0a0a0a; color:#fff;">
-          <div style="font-size:12px; color:#888; margin-bottom:10px;">Kaç NPC gelsin? (Maks. 20)</div>
-          <div style="display:flex; align-items:center; justify-content:center; gap:18px; margin:12px 0 18px;">
+        <div style="flex:1;overflow-y:auto;padding:12px 16px;background:#0a0a0a;color:#fff;">
+          <div style="font-size:12px;color:#888;margin-bottom:10px;">Kaç NPC gelsin? (Maks. 20)</div>
+          <div style="display:flex;align-items:center;justify-content:center;gap:18px;margin:12px 0 18px;">
             <button id="phone-minus" style="width:42px;height:42px;border-radius:50%;background:#222;color:#fff;border:none;font-size:22px;cursor:pointer;">−</button>
             <div id="phone-count-value" style="font-size:36px;font-weight:700;min-width:60px;text-align:center;color:#4caf50;">1</div>
             <button id="phone-plus" style="width:42px;height:42px;border-radius:50%;background:#222;color:#fff;border:none;font-size:22px;cursor:pointer;">+</button>
@@ -208,14 +204,14 @@ function createPhoneUI(npcSystem) {
   return {
     open: () => { phone.style.display = 'flex'; updateAlive(); },
     close: () => { phone.style.display = 'none'; },
-    toggle: () => { phone.style.display === 'flex' ? phone.style.display = 'none' : (phone.style.display = 'flex', updateAlive()); },
+    toggle: () => {
+      if (phone.style.display === 'flex') phone.style.display = 'none';
+      else { phone.style.display = 'flex'; updateAlive(); }
+    },
     isOpen: () => phone.style.display === 'flex'
   };
 }
 
-// ============================================================
-// WEAPON SYSTEM
-// ============================================================
 export class WeaponSystem {
   constructor(scene, camera, audio, collision) {
     this.scene = scene;
@@ -226,12 +222,13 @@ export class WeaponSystem {
 
     this.weapons = {};
     this.currentId = null;
+    this.savedYaw = loadSavedYaw();
 
     this.rigRoot = new THREE.Group();
     this.rigRoot.name = 'WeaponRigRoot';
     this._ensureCameraAttachment();
 
-    this.basePos = new THREE.Vector3(0.24, -0.22, -0.48);
+    this.basePos = new THREE.Vector3(0.22, -0.20, -0.48);
     this.recoilOffset = 0;
     this.recoilPitch = 0;
     this.flashTimer = 0;
@@ -252,10 +249,12 @@ export class WeaponSystem {
     this.phoneUI = null;
 
     window.__fpsWeaponSystem = this;
-    window.__fixYaw = () => 0;
-    window.__yaw = () => 0;
+    window.__fixYaw = () => this.cycleYaw();
+    window.__yaw = (deg) => this.setYawDeg(deg);
 
-    // ÇANTA butonunu bağla (gecikmeli, UI yüklendikten sonra)
+    this._bindKeyK();
+    this._bindDebugTap();
+
     setTimeout(() => this._bindBagButton(), 800);
     setTimeout(() => this._bindBagButton(), 2000);
   }
@@ -267,9 +266,24 @@ export class WeaponSystem {
     this._bindBagButton();
   }
 
+  _bindKeyK() {
+    if (this._keyKBound) return;
+    this._keyKBound = true;
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'k' || e.key === 'K') this.cycleYaw();
+    });
+  }
+
+  _bindDebugTap() {
+    const dp = document.getElementById('debug-panel');
+    if (!dp || dp.dataset.yawTapBound) return;
+    dp.dataset.yawTapBound = '1';
+    dp.style.pointerEvents = 'auto';
+    dp.addEventListener('click', () => this.cycleYaw());
+  }
+
   _bindBagButton() {
     if (!this.phoneUI) return;
-    // ÇANTA yazan tüm buton/div'leri bul
     document.querySelectorAll('button, div, span').forEach(el => {
       if (el.dataset && el.dataset.bagBound) return;
       const txt = (el.textContent || '').trim().toUpperCase();
@@ -295,9 +309,9 @@ export class WeaponSystem {
     if (!dp) return;
     dp.classList.remove('hidden');
     const curId = this.currentId || 'glock';
-    const cfg = WEAPON_CONFIG[curId] || {};
+    const curYaw = this.getYawDeg(curId);
     const lines = this.debugLog.slice(-2);
-    lines.push(`[${curId}] fixX=${cfg.rigFix?.x} fixY=${cfg.rigFix?.y} sc=${cfg.scale}`);
+    lines.push(`[K] ${curId} yaw=${curYaw}`);
     dp.textContent = lines.join('\n');
   }
 
@@ -307,25 +321,44 @@ export class WeaponSystem {
     }
   }
 
-  getYawDeg() { return 0; }
+  getYawDeg(id = this.currentId) {
+    if (!id) return 0;
+    if (typeof this.savedYaw[id] === 'number') return this.savedYaw[id];
+    return WEAPON_CONFIG[id]?.yawDeg ?? 0;
+  }
 
-  _forceYawOnInstance(inst, deg = 0) {
+  _forceYawOnInstance(inst, deg) {
     if (!inst) return;
     const cfg = inst.cfg || WEAPON_CONFIG[inst.id] || {};
     const fix = cfg.rigFix || { x: 0, y: 0, z: 0 };
-    // ✅ Önce Y (yaw) uygula, sonra X ve Z düzeltmesi
     const euler = new THREE.Euler(
       degToRad(fix.x),
       degToRad(deg + fix.y),
       degToRad(fix.z),
-      'XYZ' // ✅ sıra değiştirildi: X önce, sonra Y
+      'XYZ'
     );
     inst.orientGroup.rotation.copy(euler);
     inst.orientGroup.quaternion.setFromEuler(euler);
   }
 
-  setYawDeg() { return 0; }
-  cycleYaw() { return 0; }
+  setYawDeg(deg, id = this.currentId) {
+    if (!id || !this.weapons[id]) return 0;
+    const norm = ((deg % 360) + 360) % 360;
+    this.savedYaw[id] = norm;
+    saveYaw(this.savedYaw);
+    const inst = this.weapons[id];
+    this._forceYawOnInstance(inst, norm);
+    this.debugLog.push(`[${id}] yaw=${norm}`);
+    this._syncDebugPanel();
+    return norm;
+  }
+
+  cycleYaw(id = this.currentId) {
+    const cur = this.getYawDeg(id);
+    const idx = DEG_STEPS.indexOf(cur);
+    const next = DEG_STEPS[(idx + 1) % DEG_STEPS.length];
+    return this.setYawDeg(next, id);
+  }
 
   async loadAll() {
     this._ensureCameraAttachment();
@@ -333,6 +366,7 @@ export class WeaponSystem {
       if (WEAPON_CONFIG[id].enabled === false) continue;
       await this._loadWeapon(id);
     }
+    this._bindDebugTap();
     this._syncDebugPanel();
   }
 
@@ -359,13 +393,12 @@ export class WeaponSystem {
     inst.root.clear();
     inst.orientGroup.clear();
     inst.pivot.clear();
-
     inst.orientGroup.add(inst.pivot);
     inst.root.add(inst.orientGroup);
     this.weapons[id] = inst;
 
     const loaded = await this._tryLoadGLTF([cfg.modelFile, ...(cfg.fallbackFiles || [])]);
-    this._forceYawOnInstance(inst, 0);
+    this._forceYawOnInstance(inst, this.getYawDeg(id));
 
     if (loaded) {
       const { gltf, file } = loaded;
@@ -397,12 +430,12 @@ export class WeaponSystem {
       inst.model = model;
       inst.mixer = new THREE.AnimationMixer(model);
       this._mapAnimations(inst, gltf.animations, id);
-      this.debugLog.push(`[${id}] ${file}`);
+      this.debugLog.push(`[${id}] ${file} | yaw=${this.getYawDeg(id)}`);
     } else {
       const model = buildProceduralWeapon(id);
       inst.pivot.add(model);
       inst.model = model;
-      this.debugLog.push(`[${id}] procedural`);
+      this.debugLog.push(`[${id}] procedural | yaw=${this.getYawDeg(id)}`);
     }
 
     const magProxy = buildMagProxy();
@@ -449,11 +482,11 @@ export class WeaponSystem {
     inst.root.visible = true;
 
     const cfg = inst.cfg;
-    const p = cfg.position || [0.24, -0.22, -0.48];
+    const p = cfg.position || [0.22, -0.20, -0.48];
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
-    this._forceYawOnInstance(inst, 0);
+    this._forceYawOnInstance(inst, this.getYawDeg(id));
     inst.pivot.rotation.set(0, 0, 0);
 
     this.isReloading = false;
@@ -576,7 +609,7 @@ export class WeaponSystem {
       if (inst.magProxy) inst.magProxy.visible = false;
     }
 
-    this._forceYawOnInstance(inst, 0);
+    this._forceYawOnInstance(inst, this.getYawDeg(inst.id));
 
     const flash = inst.model && inst.model.userData ? inst.model.userData.flash : null;
     if (flash && flash.material) {
