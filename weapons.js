@@ -1,4 +1,4 @@
-// weapons.js — Tam sürüm (K ile yön düzeltme + küçük silah + gömülü telefon)
+// weapons.js — Tam düzenlenmiş sürüm (Ses hatası yok, silah havaya bakmaz, telefon gömülü)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -28,7 +28,7 @@ export const SLOT_NAMES = ['idle', 'shoot', 'reload', 'grip', 'walk', 'run', 'ju
 export const EXTRA_PARTS = { akm: [], glock: [] };
 
 const DEG_STEPS = [0, 90, 180, 270];
-const STORAGE_KEY = 'fps_yaw_deg_v10';
+const STORAGE_KEY = 'fps_yaw_deg_v12';
 
 function loadSavedYaw() {
   try {
@@ -59,8 +59,9 @@ export const WEAPON_CONFIG = {
     sound: 'glock',
     position: [0.22, -0.20, -0.48],
     yawDeg: 0,
-    rigFix: { x: -90, y: 0, z: 0 }, // X ekseninde düzeltme
-    scale: 0.65,                    // ✅ küçültüldü
+    rigFix: { x: 0, y: 0, z: 0 }, // ✅ Model rotasyonu main.js'de sabitleniyor
+    modelRot: { x: -Math.PI / 2, y: 0, z: 0 }, // ✅ Silahı yatay hale getirir
+    scale: 0.60,
     zPush: 0.0
   },
   akm: {
@@ -81,14 +82,55 @@ export const WEAPON_CONFIG = {
     sound: 'akm',
     position: [0.24, -0.21, -0.50],
     yawDeg: 0,
-    rigFix: { x: -90, y: 0, z: 0 },
-    scale: 0.72,                    // ✅ küçültüldü
+    rigFix: { x: 0, y: 0, z: 0 },
+    modelRot: { x: -Math.PI / 2, y: 0, z: 0 },
+    scale: 0.68,
     zPush: 0.0
   }
 };
 
 const TARGET_LENGTH = 0.54;
 function degToRad(deg) { return (deg * Math.PI) / 180; }
+
+// ============================================================
+// GÜVENLİ SES ÜRETİCİ (Web Audio API)
+// ============================================================
+class SafeAudio {
+  constructor() {
+    this.ctx = null;
+    this.ready = false;
+  }
+  _ensure() {
+    if (this.ready) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) {
+        this.ctx = new AC();
+        this.ready = true;
+      }
+    } catch (e) {}
+  }
+  _playBurst(freq, dur, gainVal = 0.15) {
+    this._ensure();
+    if (!this.ctx) return;
+    try {
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.3, t + dur);
+      gain.gain.setValueAtTime(gainVal, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + dur);
+    } catch (e) {}
+  }
+  playGlock() { this._playBurst(420, 0.08, 0.12); }
+  playAKM()   { this._playBurst(260, 0.14, 0.18); }
+}
 
 function buildProceduralWeapon(id) {
   const group = new THREE.Group();
@@ -125,7 +167,9 @@ function buildMagProxy() {
   return g;
 }
 
+// ============================================================
 // GÖMÜLÜ TELEFON UI
+// ============================================================
 function createPhoneUI(npcSystem) {
   const phone = document.createElement('div');
   phone.id = 'phone-ui';
@@ -212,11 +256,15 @@ function createPhoneUI(npcSystem) {
   };
 }
 
+// ============================================================
+// WEAPON SYSTEM
+// ============================================================
 export class WeaponSystem {
   constructor(scene, camera, audio, collision) {
     this.scene = scene;
     this.camera = camera;
-    this.audio = audio;
+    // ✅ AudioSystem hatasını çözen kısım
+    this.audio = (audio && typeof audio.playGlock === 'function') ? audio : new SafeAudio();
     this.collision = collision;
     this.loader = new GLTFLoader();
 
@@ -339,6 +387,11 @@ export class WeaponSystem {
     );
     inst.orientGroup.rotation.copy(euler);
     inst.orientGroup.quaternion.setFromEuler(euler);
+
+    // ✅ Model rotasyonunu her seferinde sabitle (yukarı bakmayı engeller)
+    if (inst.model && cfg.modelRot) {
+      inst.model.rotation.set(cfg.modelRot.x, cfg.modelRot.y, cfg.modelRot.z);
+    }
   }
 
   setYawDeg(deg, id = this.currentId) {
@@ -425,6 +478,11 @@ export class WeaponSystem {
 
       model.scale.setScalar(scale);
       model.position.set(-center.x * scale * 0.2, -center.y * scale * 0.15, -center.z * scale * 0.2);
+
+      // ✅ Modelin kendi rotasyonunu hemen uygula
+      if (cfg.modelRot) {
+        model.rotation.set(cfg.modelRot.x, cfg.modelRot.y, cfg.modelRot.z);
+      }
 
       inst.pivot.add(model);
       inst.model = model;
@@ -535,10 +593,12 @@ export class WeaponSystem {
       inst.actions.shoot.play();
     }
 
-    if (this.audio) {
+    // ✅ Ses güvenli çağrı
+    try {
       if (inst.cfg.sound === 'glock' && this.audio.playGlock) this.audio.playGlock();
-      else if (this.audio.playAKM) this.audio.playAKM();
-    }
+      else if (inst.cfg.sound === 'akm' && this.audio.playAKM) this.audio.playAKM();
+    } catch (e) {}
+
     return true;
   }
 
