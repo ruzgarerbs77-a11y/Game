@@ -1,4 +1,4 @@
-// main.js — Ses geri getirildi + Silah havaya bakma hatası kesin çözüldü
+// main.js — AudioSystem hatası kaldırıldı, silah yönü sabitlendi
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -27,35 +27,34 @@ sun.castShadow = true;
 scene.add(sun);
 
 // ============================================================
-// 2. SES SİSTEMİ (audio.js'deki isim ne olursa olsun bulur)
+// 2. GÜVENLİ SES (audio.js'de ne varsa onu kullanır, yoksa sessiz)
 // ============================================================
-let audio = { playGlock() {}, playAKM() {} };
-
-async function initAudio() {
-  try {
-    const mod = await import('./audio.js');
-    // audio.js içindeki tüm export'ları tara
-    const candidates = [mod.AudioSystem, mod.AudioManager, mod.GameAudio, mod.default];
-    for (const Ctor of candidates) {
-      if (typeof Ctor === 'function') {
-        try {
-          audio = new Ctor();
-          console.log('Ses sistemi başlatıldı:', Ctor.name);
-          return;
-        } catch (e) {}
+const audio = {
+  playGlock() {
+    try {
+      if (window.__audio && typeof window.__audio.playGlock === 'function') {
+        window.__audio.playGlock();
       }
-    }
-    // Sınıf değil de obje export edilmişse
-    if (mod.audio && typeof mod.audio.playGlock === 'function') {
-      audio = mod.audio;
-    } else if (typeof mod.playGlock === 'function') {
-      audio = mod;
-    }
-  } catch (e) {
-    console.warn('audio.js yüklenemedi, sessiz mod:', e);
+    } catch (e) {}
+  },
+  playAKM() {
+    try {
+      if (window.__audio && typeof window.__audio.playAKM === 'function') {
+        window.__audio.playAKM();
+      }
+    } catch (e) {}
   }
-}
-initAudio();
+};
+
+// audio.js varsa yükle ve window.__audio'ya bağla (hata fırlatmaz)
+import('./audio.js').then(mod => {
+  if (mod) {
+    window.__audio = mod.audio || mod.AudioManager || mod.default || mod;
+    console.log('audio.js yüklendi:', Object.keys(mod));
+  }
+}).catch(() => {
+  console.log('audio.js yüklenemedi, sessiz mod.');
+});
 
 // ============================================================
 // 3. HARİTA
@@ -104,8 +103,8 @@ camera.position.copy(player.position);
 const weaponSystem = new WeaponSystem(scene, camera, audio, collision);
 window.__fpsWeaponSystem = weaponSystem;
 
-// ✅ Silahın yukarı bakmasını çözen fonksiyon
-function fixWeaponOrientation() {
+// ✅ Silahın yukarı bakmasını engelleyen sabitleme
+function lockWeaponRotation() {
   for (const id of Object.keys(weaponSystem.weapons)) {
     const inst = weaponSystem.weapons[id];
     if (!inst) continue;
@@ -117,7 +116,6 @@ function fixWeaponOrientation() {
       inst.pivot.rotation.set(0, 0, 0);
     }
     if (inst.model) {
-      // Modeli yatay hale getir (X ekseninde -90°)
       inst.model.rotation.set(-Math.PI / 2, 0, 0);
       inst.model.updateMatrixWorld(true);
     }
@@ -126,10 +124,9 @@ function fixWeaponOrientation() {
 
 weaponSystem.loadAll().then(() => {
   weaponSystem.equip('glock');
-  // İlk yüklemede düzelt
-  fixWeaponOrientation();
-  setTimeout(fixWeaponOrientation, 200);
-  setTimeout(fixWeaponOrientation, 800);
+  lockWeaponRotation();
+  setTimeout(lockWeaponRotation, 200);
+  setTimeout(lockWeaponRotation, 800);
 }).catch(err => {
   console.warn('Silah yükleme hatası:', err);
 });
@@ -150,8 +147,8 @@ if (weaponSystem.setNPCSystem) {
 const keys = {};
 window.addEventListener('keydown', (e) => {
   keys[e.code] = true;
-  if (e.code === 'Digit1') { weaponSystem.equip('glock'); setTimeout(fixWeaponOrientation, 50); }
-  if (e.code === 'Digit2') { weaponSystem.equip('akm'); setTimeout(fixWeaponOrientation, 50); }
+  if (e.code === 'Digit1') { weaponSystem.equip('glock'); setTimeout(lockWeaponRotation, 50); }
+  if (e.code === 'Digit2') { weaponSystem.equip('akm'); setTimeout(lockWeaponRotation, 50); }
   if (e.code === 'KeyR') weaponSystem.reload();
   if (e.code === 'Tab' || e.code === 'KeyP') {
     e.preventDefault();
@@ -308,7 +305,7 @@ function animate() {
 
   window.__playerPos = player.position;
 
-  // ✅ Her karede model rotasyonunu kilitle (yukarı bakmasını engeller)
+  // ✅ Her karede silah model rotasyonunu kilitle
   const cur = weaponSystem.getCurrent();
   if (cur && cur.model) {
     cur.model.rotation.set(-Math.PI / 2, 0, 0);
