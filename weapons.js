@@ -1,10 +1,9 @@
-// weapons.js — Silah sistemi: GLB rig yükleme, animasyon alias eşleme,
-// ayrı parça dosyaları, ateşleme, reload, ADS.
+// weapons.js — Silah sistemi: GLB rig yükleme, otomatik ölçekleme,
+// animasyon alias eşleme, ayrı parça dosyaları, ateşleme, reload, ADS.
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-// Slot alias tablosu — clip adları case-insensitive eşlenir.
 export const ANIM_ALIASES = {
   glock: {
     idle:   ['idle', 'glock_idle', 'rifle_idle', 'gun_idle', 'arm_idle'],
@@ -26,10 +25,8 @@ export const ANIM_ALIASES = {
   }
 };
 
-// Slot isimleri (config'ten değiştirilebilir)
 export const SLOT_NAMES = ['idle', 'shoot', 'reload', 'grip', 'walk', 'run', 'jump'];
 
-// Ayrı parça dosyaları (varsa yüklenir, yoksa 404 atlanır)
 export const EXTRA_PARTS = {
   akm: [
     { file: './ak47_sarjor.glb', attachBone: null, name: 'mag' }
@@ -43,7 +40,7 @@ export const WEAPON_CONFIG = {
     displayName: 'Glock',
     modelFile: './glock_rig.glb',
     magSize: 12,
-    fireRate: 0.16,        // saniye başına atış aralığı
+    fireRate: 0.16,
     damage: 18,
     reloadTime: 1.4,
     adsFov: 55,
@@ -68,6 +65,10 @@ export const WEAPON_CONFIG = {
   }
 };
 
+// Hedef silah uzunluğu (dünya birimi ~ metre). Model ne boyutta olursa olsun
+// bu boyuta normalize edilir.
+const TARGET_LENGTH = 0.45;
+
 export class WeaponSystem {
   constructor(scene, camera, audio, collision) {
     this.scene = scene;
@@ -76,12 +77,17 @@ export class WeaponSystem {
     this.collision = collision;
     this.loader = new GLTFLoader();
 
-    this.weapons = {};         // id -> WeaponInstance
+    this.weapons = {};
     this.currentId = null;
+
+    // Rig kökü: kameranın sağ-alt önüne sabitlenir.
     this.rigRoot = new THREE.Group();
     this.camera.add(this.rigRoot);
-    this.rigRoot.position.set(0.26, -0.26, -0.55);
+    this.rigRoot.position.set(0.22, -0.20, -0.50);
     this.rigRoot.rotation.set(0, Math.PI, 0);
+
+    // Varsayılan rig pozisyonu (bob için referans)
+    this.basePos = new THREE.Vector3(0.22, -0.20, -0.50);
 
     this.isReloading = false;
     this.isADS = false;
@@ -89,7 +95,6 @@ export class WeaponSystem {
 
     this.debugLog = [];
 
-    // Pickup'lar
     this.pickups = [];
     this.pickupGroup = new THREE.Group();
     this.scene.add(this.pickupGroup);
@@ -123,38 +128,81 @@ export class WeaponSystem {
     try {
       const gltf = await this.loader.loadAsync(cfg.modelFile);
       inst.gltf = gltf;
-      inst.root.add(gltf.scene);
-      gltf.scene.traverse(o => {
+
+      // --- OTOMATİK ÖLÇEKLEME VE ORTALAMA ---
+      const model = gltf.scene;
+
+      // Önce bounding box ölç
+      model.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model);
+      const size = box.getSize(new THREE.Vector3());
+      const center = box.getCenter(new THREE.Vector3());
+
+      // En büyük ekseni TARGET_LENGTH'e ölçekle
+      const maxDim = Math.max(size.x, size.y, size.z);
+      let scale = 1;
+      if (maxDim > 0.0001) {
+        scale = TARGET_LENGTH / maxDim;
+      }
+      // Aşırı büyük/küçük model güvenliği
+      if (!isFinite(scale) || scale <= 0) scale = 0.01;
+      scale = Math.max(0.0005, Math.min(scale, 500));
+
+      model.scale.setScalar(scale);
+      model.updateMatrixWorld(true);
+
+      // Yeniden ölç, merkezini orijine getir
+      const box2 = new THREE.Box3().setFromObject(model);
+      const center2 = box2.getCenter(new THREE.Vector3());
+      model.position.sub(center2);
+
+      // Modelin ileri yönünü düzelt: çoğu FPS rig -Z'ye bakar.
+      // Model +Z'ye bakıyorsa 180° çevir.
+      // (Kullanıcı rig'ine göre bu değer değişebilir; aşağıdaki rotasyon
+      //  denendiğinde silah kameraya sırtını dönüyorsa PI yap.)
+      model.rotation.set(0, 0, 0);
+
+      // Mesh ayarları
+      model.traverse(o => {
         if (o.isMesh) {
           o.frustumCulled = false;
           o.castShadow = false;
           o.receiveShadow = false;
-          if (o.material && o.material.map) {
-            o.material.map.colorSpace = THREE.SRGBColorSpace;
+          if (o.material) {
+            if (Array.isArray(o.material)) {
+              o.material.forEach(m => {
+                if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
+                m.depthTest = true;
+                m.depthWrite = true;
+              });
+            } else {
+              if (o.material.map) o.material.map.colorSpace = THREE.SRGBColorSpace;
+              o.material.depthTest = true;
+              o.material.depthWrite = true;
+            }
           }
         }
       });
 
-      // Mixer
-      inst.mixer = new THREE.AnimationMixer(gltf.scene);
+      inst.root.add(model);
+      inst.model = model;
 
-      // Clip listesi debug
+      // Mixer
+      inst.mixer = new THREE.AnimationMixer(model);
+
       const clipNames = gltf.animations.map(c => c.name);
       this.debugLog.push(`[${id}] clips: ${clipNames.join(', ') || '(yok)'}`);
+      this.debugLog.push(`[${id}] orijinal boyut: ${size.x.toFixed(2)}x${size.y.toFixed(2)}x${size.z.toFixed(2)} → scale=${scale.toFixed(4)}`);
 
-      // Slot eşleme
       this._mapAnimations(inst, gltf.animations, cfg.id);
-
-      // Ekstra parçalar
       await this._loadExtraParts(inst);
     } catch (e) {
-      console.warn(`[weapons] ${cfg.modelFile} yüklenemedi (${e.message}), placeholder kullanılacak`);
-      // fallback: basit kutu silah
+      console.warn(`[weapons] ${cfg.modelFile} yüklenemedi (${e.message}), fallback kullanılacak`);
       const geo = new THREE.BoxGeometry(0.06, 0.12, 0.35);
       const mat = new THREE.MeshStandardMaterial({ color: 0x333333 });
       const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(0, 0, 0);
       inst.root.add(mesh);
+      inst.model = mesh;
       this.debugLog.push(`[${id}] FALLBACK geometri kullanıldı`);
     }
 
@@ -178,20 +226,17 @@ export class WeaponSystem {
         const action = inst.mixer.clipAction(found);
         action.enabled = true;
         action.clampWhenFinished = true;
-        if (slot === 'shoot') {
-          action.loop = THREE.LoopOnce;
-        } else if (slot === 'jump') {
+        if (slot === 'shoot' || slot === 'jump') {
           action.loop = THREE.LoopOnce;
         } else {
           action.loop = THREE.LoopRepeat;
         }
         inst.actions[slot] = action;
       } else {
-        this.debugLog.push(`[${weaponId}] '${slot}' clip bulunamadı (alias: ${candidates.join(',')})`);
+        this.debugLog.push(`[${weaponId}] '${slot}' clip bulunamadı`);
       }
     }
 
-    // Idle varsa başlat
     if (inst.actions.idle) {
       inst.actions.idle.play();
       inst.activeAction = inst.actions.idle;
@@ -204,13 +249,14 @@ export class WeaponSystem {
     for (const part of parts) {
       try {
         const gltf = await this.loader.loadAsync(part.file);
-        // Ana rig'e bağla (basit yaklaşım: kök olarak ekle)
         const obj = gltf.scene;
-        obj.visible = true;
+        // Ana model ile aynı ölçeğe getir (ana modelin scale'ini uygula)
+        if (inst.model) {
+          obj.scale.copy(inst.model.scale);
+        }
         inst.root.add(obj);
         inst.extraObjects.push(obj);
 
-        // Ayrı animasyonları varsa ayrı mixer ile senkronla
         if (gltf.animations && gltf.animations.length > 0) {
           const em = new THREE.AnimationMixer(obj);
           const acts = gltf.animations.map(c => {
@@ -221,9 +267,8 @@ export class WeaponSystem {
           acts.forEach(a => a.play());
           inst.extraMixers.push(em);
         }
-        this.debugLog.push(`[${inst.id}] ekstra parça yüklendi: ${part.file} (${gltf.animations.length} clip)`);
+        this.debugLog.push(`[${inst.id}] ekstra parça: ${part.file} (${gltf.animations.length} clip)`);
       } catch (e) {
-        // 404 sessizce atla
         this.debugLog.push(`[${inst.id}] ekstra parça yok: ${part.file}`);
       }
     }
@@ -279,7 +324,6 @@ export class WeaponSystem {
   }
 
   setMovementState(state) {
-    // 'idle' | 'walk' | 'run' | 'jump'
     const inst = this.getCurrent();
     if (!inst) return;
     if (this.isReloading) return;
@@ -308,7 +352,6 @@ export class WeaponSystem {
     this.lastShot = now;
     inst.ammo--;
     this._playSlot('shoot', 0.02);
-    // shoot bitince idle'a dön
     const act = inst.actions.shoot;
     if (act) {
       act.loop = THREE.LoopOnce;
@@ -319,11 +362,8 @@ export class WeaponSystem {
       };
       inst.mixer.addEventListener('finished', onFinish);
     }
-    // ses
     if (inst.cfg.sound === 'glock') this.audio.playGlock();
     else this.audio.playAKM();
-
-    // geri tepme
     return true;
   }
 
@@ -362,11 +402,8 @@ export class WeaponSystem {
     }
   }
 
-  // Pickup: yere bırakılan silah
   dropWeaponAt(id, position) {
-    const cfg = WEAPON_CONFIG[id];
     const group = new THREE.Group();
-    // basit görsel
     const box = new THREE.Mesh(
       new THREE.BoxGeometry(0.25, 0.14, 0.55),
       new THREE.MeshStandardMaterial({ color: id === 'akm' ? 0x5c3a1a : 0x2b2b2b, metalness: 0.6, roughness: 0.4 })
@@ -384,12 +421,7 @@ export class WeaponSystem {
     group.position.y = position.y + 0.4;
     this.pickupGroup.add(group);
 
-    const pickup = {
-      id,
-      object: group,
-      baseY: group.position.y,
-      taken: false
-    };
+    const pickup = { id, object: group, baseY: group.position.y, taken: false };
     this.pickups.push(pickup);
     return pickup;
   }
