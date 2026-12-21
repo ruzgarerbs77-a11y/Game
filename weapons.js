@@ -1,4 +1,4 @@
-// weapons.js — FPS silah sistemi (tam, eksiksiz, çift model & eksen düzeltmeli)
+// weapons.js — FPS silah sistemi (tam, eksiksiz, ileri bakış düzeltmeli)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -47,10 +47,9 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.012,
     sound: 'glock',
 
-    // Sağ-alt FPS duruşu
-    position: [0.30, -0.24, -0.44],
-    // Önceki testte -Math.PI/2 ileri bakıyordu; yan yatıklık için X/Z sıfırlandı
-    rotation: [0, -Math.PI / 2, 0],
+    // Sağ-alt köşe + namlu karşıya (-Z)
+    position: [0.34, -0.22, -0.46],
+    rotation: [0, Math.PI, 0],
     scale: 1.0,
     zPush: 0.0
   },
@@ -68,8 +67,8 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.02,
     sound: 'akm',
 
-    position: [0.32, -0.26, -0.50],
-    rotation: [0, -Math.PI / 2, 0],
+    position: [0.36, -0.24, -0.52],
+    rotation: [0, Math.PI, 0],
     scale: 1.0,
     zPush: 0.0
   }
@@ -94,7 +93,7 @@ export class WeaponSystem {
       this.camera.add(this.rigRoot);
     }
 
-    this.basePos = new THREE.Vector3(0.30, -0.24, -0.44);
+    this.basePos = new THREE.Vector3(0.34, -0.22, -0.46);
 
     this.isReloading = false;
     this.reloadTimer = null;
@@ -138,7 +137,6 @@ export class WeaponSystem {
       inst.gltf = gltf;
       const model = gltf.scene;
 
-      // Aynı isimde kopyalanmış root/mesh varsa tekilleştirme için kontrol
       const seenNames = new Set();
       model.traverse(o => {
         if (o.isMesh) {
@@ -173,7 +171,7 @@ export class WeaponSystem {
       model.scale.setScalar(scale);
       model.updateMatrixWorld(true);
 
-      // 2) Modeli pivot içine al; merkez kaymasını pivot'a uygula (animasyon eksenini bozmadan)
+      // 2) Modeli pivot içine al; merkez kaymasını pivot'a uygula
       const box2 = new THREE.Box3().setFromObject(model);
       const center2 = box2.getCenter(new THREE.Vector3());
       model.position.sub(center2);
@@ -181,10 +179,10 @@ export class WeaponSystem {
       inst.pivot.add(model);
 
       // 3) Dönüşü pivot'a uygula
-      const rot = cfg.rotation || [0, 0, 0];
+      const rot = cfg.rotation || [0, Math.PI, 0];
       inst.pivot.rotation.set(rot[0], rot[1], rot[2]);
 
-      // 4) zPush'u en sonda root üzerinde uygula
+      // 4) zPush'u en sonda uygula
       inst.pivot.position.z += (cfg.zPush || 0);
 
       inst.root.add(inst.pivot);
@@ -210,7 +208,6 @@ export class WeaponSystem {
       this.debugLog.push(`[${id}] FALLBACK geometri`);
     }
 
-    // rigRoot içinde sadece tek bir silah görünür kalsın
     this.rigRoot.add(inst.root);
     inst.root.visible = false;
   }
@@ -272,7 +269,6 @@ export class WeaponSystem {
   equip(id) {
     if (!this.weapons[id]) return;
 
-    // Tüm silahları önce kapat (çift görünüm ihtimalini sıfırlar)
     for (const key of Object.keys(this.weapons)) {
       this.weapons[key].root.visible = false;
     }
@@ -282,7 +278,7 @@ export class WeaponSystem {
     inst.root.visible = true;
 
     const cfg = inst.cfg;
-    const p = cfg.position || [0.30, -0.24, -0.44];
+    const p = cfg.position || [0.34, -0.22, -0.46];
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
