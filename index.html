@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="format-detection" content="telephone=no" />
+<title>FPS Arena — WebGL</title>
+<link rel="stylesheet" href="./styles.css" />
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app">
+
+  <canvas id="game-canvas"></canvas>
+
+  <!-- HATA BANNER -->
+  <div id="error-banner" class="hidden">
+    <span id="error-text">Hata</span>
+    <button id="error-close">×</button>
+  </div>
+
+  <!-- DEBUG PANEL -->
+  <div id="debug-panel" class="hidden"></div>
+
+  <!-- HUD -->
+  <div id="hud">
+
+    <!-- ÜST SOL: SAĞLIK / SKOR -->
+    <div id="hud-top-left">
+      <div class="hud-chip"><span class="hud-label">HP</span><span id="hp-val">100</span></div>
+      <div class="hud-chip"><span class="hud-label">SKOR</span><span id="score-val">0</span></div>
+    </div>
+
+    <!-- ÜST SAĞ: SİLAH BİLGİSİ -->
+    <div id="hud-top-right">
+      <div id="weapon-name">Glock</div>
+      <div id="ammo"><span id="ammo-cur">12</span>/<span id="ammo-max">12</span></div>
+    </div>
+
+    <!-- ORTA: CROSSHAIR -->
+    <div id="crosshair">
+      <div class="ch-dot"></div>
+      <div class="ch-line ch-top"></div>
+      <div class="ch-line ch-bottom"></div>
+      <div class="ch-line ch-left"></div>
+      <div class="ch-line ch-right"></div>
+    </div>
+
+    <!-- SOL JOYSTICK -->
+    <div id="joystick-zone">
+      <div id="joystick-base">
+        <div id="joystick-knob"></div>
+      </div>
+    </div>
+
+    <!-- SAĞ KAMERA ALANI -->
+    <div id="camera-zone"></div>
+
+    <!-- AKSİYON BUTONLARI (sürüklenebilir) -->
+    <div id="action-buttons">
+      <button class="act-btn" id="btn-fire" data-btn="fire">ATEŞ</button>
+      <button class="act-btn" id="btn-ads" data-btn="ads">ADS</button>
+      <button class="act-btn" id="btn-reload" data-btn="reload">ŞARJÖR</button>
+      <button class="act-btn" id="btn-jump" data-btn="jump">ZIPLA</button>
+      <button class="act-btn" id="btn-bag" data-btn="bag">ÇANTA</button>
+      <button class="act-btn" id="btn-settings" data-btn="settings">AYAR</button>
+    </div>
+
+    <!-- ÇANTA (ENVANTER) PANELİ -->
+    <div id="bag-panel" class="hidden">
+      <div class="bag-header">
+        <span>ÇANTA</span>
+        <button id="bag-close">KAPAT</button>
+      </div>
+      <div id="bag-items"></div>
+      <div class="bag-footer">
+        <button id="bag-drop">YERE BIRAK</button>
+      </div>
+    </div>
+
+    <!-- AYARLAR PANELİ -->
+    <div id="settings-panel" class="hidden">
+      <div class="settings-header">
+        <span>AYARLAR</span>
+        <button id="settings-close">KAPAT</button>
+      </div>
+      <div class="settings-body">
+        <div class="setting-row">
+          <label>Buton Şeffaflığı</label>
+          <input type="range" id="set-opacity" min="0.2" max="1" step="0.05" value="0.85" />
+        </div>
+        <div class="setting-row">
+          <label>Hassasiyet</label>
+          <input type="range" id="set-sens" min="0.2" max="3" step="0.05" value="1" />
+        </div>
+        <div class="setting-row">
+          <label>Ses Seviyesi</label>
+          <input type="range" id="set-volume" min="0" max="1" step="0.05" value="0.8" />
+        </div>
+        <div class="setting-row">
+          <label>Butonları Sıfırla</label>
+          <button id="set-reset-buttons">SIFIRLA</button>
+        </div>
+        <div class="setting-row">
+          <label>Debug Paneli</label>
+          <button id="set-toggle-debug">AÇ/KAPAT</button>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /hud -->
+
+</div><!-- /app -->
+
+<script type="module" src="./main.js"></script>
+</body>
+</html>
