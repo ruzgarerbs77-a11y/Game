@@ -1,5 +1,8 @@
-// weapons.js — Silah sistemi: GLB rig yükleme, otomatik ölçekleme,
-// sağ-alt FPS konumu, animasyon alias eşleme, ayrı parça, ateşleme.
+// weapons.js — FPS silah sistemi (düzeltilmiş)
+// - weaponGroup doğrudan camera'ya bağlı (sahne ile çakışmaz)
+// - Her silah için ayrı offset / rotation / scale ayarı
+// - Namlu crosshair'e bakar (rotation.y = 0 veya PI, silaha göre)
+// - Kolların kesik kısmı ekran dışında kalacak şekilde geriye itilir
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -32,6 +35,7 @@ export const EXTRA_PARTS = {
   glock: []
 };
 
+// Her silah için ayrı pozisyon / dönüş / ölçek ayarı
 export const WEAPON_CONFIG = {
   glock: {
     id: 'glock',
@@ -45,7 +49,17 @@ export const WEAPON_CONFIG = {
     normalFov: 75,
     recoilPitch: 0.025,
     recoilYaw: 0.012,
-    sound: 'glock'
+    sound: 'glock',
+
+    // ---- Silah rig ayarları ----
+    // Sağ-alt köşe, kameraya yakın ama ekranın dışına taşmayacak şekilde
+    position: [0.24, -0.20, -0.42],
+    // rotation.y: namlu -Z (ileri) baksın diye 0; model ters geldiyse PI yap
+    rotation: [0, 0, 0],
+    // Normalize sonrası ek ölçek (1 = otomatik)
+    scale: 1.0,
+    // Modeli kameradan uzaklaştırmak için (kolların kesik kısmı dışarıda kalsın)
+    zPush: -0.05
   },
   akm: {
     id: 'akm',
@@ -59,11 +73,16 @@ export const WEAPON_CONFIG = {
     normalFov: 75,
     recoilPitch: 0.045,
     recoilYaw: 0.02,
-    sound: 'akm'
+    sound: 'akm',
+
+    position: [0.26, -0.22, -0.55],
+    rotation: [0, 0, 0],
+    scale: 1.0,
+    zPush: -0.08
   }
 };
 
-// Hedef silah uzunluğu (dünya birimi)
+// Hedef silah uzunluğu (dünya birimi) — otomatik normalize
 const TARGET_LENGTH = 0.55;
 
 export class WeaponSystem {
@@ -77,12 +96,13 @@ export class WeaponSystem {
     this.weapons = {};
     this.currentId = null;
 
-    // Sağ-alt FPS konumu (kamera uzayında)
+    // Kameraya bağlı ana silah grubu
     this.rigRoot = new THREE.Group();
+    this.rigRoot.name = 'WeaponRigRoot';
     this.camera.add(this.rigRoot);
-    this.basePos = new THREE.Vector3(0.28, -0.24, -0.52);
-    this.rigRoot.position.copy(this.basePos);
-    this.rigRoot.rotation.set(0, Math.PI, 0);
+
+    // Varsayılan rig pozisyonu (bob için referans)
+    this.basePos = new THREE.Vector3(0.24, -0.20, -0.42);
 
     this.isReloading = false;
     this.isADS = false;
@@ -112,10 +132,10 @@ export class WeaponSystem {
       currentSlot: 'idle',
       ammo: cfg.magSize,
       maxAmmo: cfg.magSize,
-      root: new THREE.Group(),
+      root: new THREE.Group(),   // silah+kol grubu
+      model: null,
       extraMixers: [],
-      extraObjects: [],
-      model: null
+      extraObjects: []
     };
     this.weapons[id] = inst;
 
@@ -124,7 +144,7 @@ export class WeaponSystem {
       inst.gltf = gltf;
       const model = gltf.scene;
 
-      // --- Otomatik normalize ---
+      // ---- 1) Otomatik normalize (boyut) ----
       model.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(model);
       const size = box.getSize(new THREE.Vector3());
@@ -132,23 +152,41 @@ export class WeaponSystem {
       let scale = maxDim > 0.0001 ? TARGET_LENGTH / maxDim : 0.01;
       if (!isFinite(scale) || scale <= 0) scale = 0.01;
       scale = Math.max(0.0005, Math.min(scale, 500));
+      scale *= (cfg.scale || 1.0);
 
       model.scale.setScalar(scale);
       model.updateMatrixWorld(true);
 
-      // Merkezini orijine getir
+      // ---- 2) Merkezi orijine getir (pivot düzeltme) ----
       const box2 = new THREE.Box3().setFromObject(model);
       const center2 = box2.getCenter(new THREE.Vector3());
       model.position.sub(center2);
 
+      // ---- 3) Kolların arka kısmı ekran dışında kalsın: -Z'ye it ----
+      model.position.z += (cfg.zPush || 0);
+
+      // ---- 4) Silah bazlı dönüş (namlu crosshair'e baksın) ----
+      // Modelin ileri yönü farklıysa cfg.rotation.y (0 veya PI) ile ayarlanır.
+      const rot = cfg.rotation || [0, 0, 0];
+      model.rotation.set(rot[0], rot[1], rot[2]);
+
+      // ---- 5) Mesh ayarları ----
       model.traverse(o => {
         if (o.isMesh) {
           o.frustumCulled = false;
+          o.castShadow = false;
+          o.receiveShadow = false;
           if (o.material) {
             if (Array.isArray(o.material)) {
-              o.material.forEach(m => { if (m.map) m.map.colorSpace = THREE.SRGBColorSpace; });
-            } else if (o.material.map) {
-              o.material.map.colorSpace = THREE.SRGBColorSpace;
+              o.material.forEach(m => {
+                if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
+                m.depthTest = true;
+                m.depthWrite = true;
+              });
+            } else {
+              if (o.material.map) o.material.map.colorSpace = THREE.SRGBColorSpace;
+              o.material.depthTest = true;
+              o.material.depthWrite = true;
             }
           }
         }
@@ -156,6 +194,8 @@ export class WeaponSystem {
 
       inst.root.add(model);
       inst.model = model;
+
+      // ---- 6) Animasyon mixer ----
       inst.mixer = new THREE.AnimationMixer(model);
 
       const clipNames = gltf.animations.map(c => c.name);
@@ -233,7 +273,15 @@ export class WeaponSystem {
     if (this.currentId === id) return;
     if (this.currentId) this.weapons[this.currentId].root.visible = false;
     this.currentId = id;
-    this.weapons[id].root.visible = true;
+    const inst = this.weapons[id];
+    inst.root.visible = true;
+
+    // Silah bazlı rig konumu uygula
+    const cfg = inst.cfg;
+    const p = cfg.position || [0.24, -0.20, -0.42];
+    this.basePos.set(p[0], p[1], p[2]);
+    this.rigRoot.position.copy(this.basePos);
+
     this.isReloading = false;
     this._playSlot('idle');
   }
