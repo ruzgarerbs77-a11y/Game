@@ -1,4 +1,4 @@
-// weapons.js — FPS silah sistemi (main.js uyumlu, tek tuşla yön kilidi, şarjör/ADS/AKM+Glock)
+// weapons.js — FPS silah sistemi (K tuşu ile oto yön çevirme/kayıt + şarjör/ateş/ADS)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -28,7 +28,7 @@ export const SLOT_NAMES = ['idle', 'shoot', 'reload', 'grip', 'walk', 'run', 'ju
 export const EXTRA_PARTS = { akm: [], glock: [] };
 
 const DEG_STEPS = [0, 90, 180, 270];
-const STORAGE_KEY = 'fps_yaw_deg_v4';
+const STORAGE_KEY = 'fps_yaw_deg_v5';
 
 function loadSavedYaw() {
   try {
@@ -62,7 +62,7 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.015,
     sound: 'glock',
     position: [0.22, -0.20, -0.48],
-    yawDeg: 270,
+    yawDeg: 0,
     scale: 1.0,
     zPush: 0.0
   },
@@ -82,7 +82,7 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.024,
     sound: 'akm',
     position: [0.25, -0.22, -0.54],
-    yawDeg: 270,
+    yawDeg: 0,
     scale: 1.0,
     zPush: 0.0
   }
@@ -169,6 +169,18 @@ export class WeaponSystem {
 
     window.__fpsWeaponSystem = this;
     window.__fixYaw = () => this.cycleYaw();
+    this._bindKeyK();
+  }
+
+  _bindKeyK() {
+    if (this._keyKBound) return;
+    this._keyKBound = true;
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'k' || e.key === 'K') {
+        const deg = this.cycleYaw();
+        console.log(`[K] ${this.currentId} yawDeg=${deg}`);
+      }
+    });
   }
 
   _ensureCameraAttachment() {
@@ -178,9 +190,9 @@ export class WeaponSystem {
   }
 
   getYawDeg(id = this.currentId) {
-    if (!id) return 270;
+    if (!id) return 0;
     if (typeof this.savedYaw[id] === 'number') return this.savedYaw[id];
-    return WEAPON_CONFIG[id]?.yawDeg ?? 270;
+    return WEAPON_CONFIG[id]?.yawDeg ?? 0;
   }
 
   setYawDeg(deg, id = this.currentId) {
@@ -190,9 +202,12 @@ export class WeaponSystem {
     saveYaw(this.savedYaw);
     const inst = this.weapons[id];
     inst.orientGroup.rotation.set(0, degToRad(norm), 0);
-    this.debugLog.push(`[${id}] yawDeg=${norm}`);
+    this.debugLog.push(`[${id}] K -> yawDeg=${norm}`);
     const dp = document.getElementById('debug-panel');
-    if (dp) dp.textContent = this.debugLog.slice(-6).join('\n');
+    if (dp) {
+      dp.classList.remove('hidden');
+      dp.textContent = this.debugLog.slice(-6).join('\n');
+    }
     return norm;
   }
 
@@ -422,6 +437,8 @@ export class WeaponSystem {
 
     const safeDt = Math.min(Math.max(dt || 0, 0), 0.05);
     if (inst.mixer) inst.mixer.update(safeDt);
+
+    inst.orientGroup.rotation.set(0, degToRad(this.getYawDeg(inst.id)), 0);
 
     this.recoilOffset = THREE.MathUtils.lerp(this.recoilOffset, 0, Math.min(1, safeDt * 18));
     this.recoilPitch = THREE.MathUtils.lerp(this.recoilPitch, 0, Math.min(1, safeDt * 16));
