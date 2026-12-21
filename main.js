@@ -1,4 +1,4 @@
-// main.js — Oyun çekirdeği: renderer, sahne, harita, oyuncu, döngü
+// main.js — Oyun çekirdeği (tam ve eksiksiz)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -373,12 +373,14 @@ function updatePlayer(dt) {
     weapons.setMovementState('idle');
   }
 
+  // Silah sallanması: basePos'u weapons.js'ten al (her silah için ayrı pozisyon)
+  const bp = weapons.basePos;
   if (isMoving && player.onGround) {
     const bob = Math.sin(walkCycle) * 0.012;
     const bob2 = Math.cos(walkCycle * 2) * 0.008;
-    weapons.rigRoot.position.set(0.28 + bob2, -0.24 + Math.abs(bob), -0.52);
+    weapons.rigRoot.position.set(bp.x + bob2, bp.y + Math.abs(bob), bp.z);
   } else {
-    weapons.rigRoot.position.lerp(new THREE.Vector3(0.28, -0.24, -0.52), 0.12);
+    weapons.rigRoot.position.lerp(bp, 0.12);
   }
 }
 
