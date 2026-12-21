@@ -1,4 +1,4 @@
-// weapons.js — Tam sürüm (tek yön kilidi, şarjör/ateş/ADS/AKM + Glock)
+// weapons.js — FPS silah sistemi (main.js uyumlu, tek tuşla yön kilidi, şarjör/ADS/AKM+Glock)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -28,6 +28,22 @@ export const SLOT_NAMES = ['idle', 'shoot', 'reload', 'grip', 'walk', 'run', 'ju
 export const EXTRA_PARTS = { akm: [], glock: [] };
 
 const DEG_STEPS = [0, 90, 180, 270];
+const STORAGE_KEY = 'fps_yaw_deg_v4';
+
+function loadSavedYaw() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveYaw(map) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
+  } catch (e) {}
+}
 
 export const WEAPON_CONFIG = {
   glock: {
@@ -46,7 +62,7 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.015,
     sound: 'glock',
     position: [0.22, -0.20, -0.48],
-    rotEulerDeg: [0, -90, 0],
+    yawDeg: 270,
     scale: 1.0,
     zPush: 0.0
   },
@@ -66,7 +82,7 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.024,
     sound: 'akm',
     position: [0.25, -0.22, -0.54],
-    rotEulerDeg: [0, -90, 0],
+    yawDeg: 270,
     scale: 1.0,
     zPush: 0.0
   }
@@ -127,6 +143,7 @@ export class WeaponSystem {
 
     this.weapons = {};
     this.currentId = null;
+    this.savedYaw = loadSavedYaw();
 
     this.rigRoot = new THREE.Group();
     this.rigRoot.name = 'WeaponRigRoot';
@@ -152,7 +169,6 @@ export class WeaponSystem {
 
     window.__fpsWeaponSystem = this;
     window.__fixYaw = () => this.cycleYaw();
-    window.__setWeaponEuler = (x, y, z) => this.setEulerDeg(x, y, z);
   }
 
   _ensureCameraAttachment() {
@@ -161,32 +177,27 @@ export class WeaponSystem {
     }
   }
 
-  _applyEulerToOrient(inst, degArr) {
-    const [rx, ry, rz] = degArr || [0, -90, 0];
-    const euler = new THREE.Euler(degToRad(rx), degToRad(ry), degToRad(rz), 'YXZ');
-    inst.orientGroup.quaternion.setFromEuler(euler);
-  }
-
-  setEulerDeg(rx, ry, rz, id = this.currentId) {
-    if (!id || !this.weapons[id]) return;
-    const cfg = WEAPON_CONFIG[id];
-    cfg.rotEulerDeg = [rx, ry, rz];
-    this._applyEulerToOrient(this.weapons[id], cfg.rotEulerDeg);
-    this.debugLog.push(`[${id}] euler=${rx},${ry},${rz}`);
+  getYawDeg(id = this.currentId) {
+    if (!id) return 270;
+    if (typeof this.savedYaw[id] === 'number') return this.savedYaw[id];
+    return WEAPON_CONFIG[id]?.yawDeg ?? 270;
   }
 
   setYawDeg(deg, id = this.currentId) {
-    if (!id || !this.weapons[id]) return;
+    if (!id || !this.weapons[id]) return 0;
     const norm = ((deg % 360) + 360) % 360;
-    const cfg = WEAPON_CONFIG[id];
-    const prev = cfg.rotEulerDeg || [0, -90, 0];
-    this.setEulerDeg(prev[0], norm, prev[2], id);
+    this.savedYaw[id] = norm;
+    saveYaw(this.savedYaw);
+    const inst = this.weapons[id];
+    inst.orientGroup.rotation.set(0, degToRad(norm), 0);
+    this.debugLog.push(`[${id}] yawDeg=${norm}`);
+    const dp = document.getElementById('debug-panel');
+    if (dp) dp.textContent = this.debugLog.slice(-6).join('\n');
     return norm;
   }
 
   cycleYaw(id = this.currentId) {
-    if (!id || !this.weapons[id]) return 0;
-    const cur = ((WEAPON_CONFIG[id].rotEulerDeg?.[1] ?? 0) % 360 + 360) % 360;
+    const cur = this.getYawDeg(id);
     const idx = DEG_STEPS.indexOf(cur);
     const next = DEG_STEPS[(idx + 1) % DEG_STEPS.length];
     return this.setYawDeg(next, id);
@@ -227,9 +238,7 @@ export class WeaponSystem {
       orientGroup: new THREE.Group(),
       pivot: new THREE.Group(),
       model: null,
-      magProxy: null,
-      extraMixers: [],
-      extraObjects: []
+      magProxy: null
     };
 
     inst.root.clear();
@@ -241,7 +250,8 @@ export class WeaponSystem {
     this.weapons[id] = inst;
 
     const loaded = await this._tryLoadGLTF([cfg.modelFile, ...(cfg.fallbackFiles || [])]);
-    this._applyEulerToOrient(inst, cfg.rotEulerDeg);
+    const yawDeg = this.getYawDeg(id);
+    inst.orientGroup.rotation.set(0, degToRad(yawDeg), 0);
 
     if (loaded) {
       const { gltf, file } = loaded;
@@ -273,12 +283,12 @@ export class WeaponSystem {
       inst.model = model;
       inst.mixer = new THREE.AnimationMixer(model);
       this._mapAnimations(inst, gltf.animations, id);
-      this.debugLog.push(`[${id}] ${file} | euler=${cfg.rotEulerDeg.join(',')}`);
+      this.debugLog.push(`[${id}] ${file} | yawDeg=${yawDeg}`);
     } else {
       const model = buildProceduralWeapon(id);
       inst.pivot.add(model);
       inst.model = model;
-      this.debugLog.push(`[${id}] procedural model | euler=${cfg.rotEulerDeg.join(',')}`);
+      this.debugLog.push(`[${id}] procedural | yawDeg=${yawDeg}`);
     }
 
     const magProxy = buildMagProxy();
@@ -329,7 +339,7 @@ export class WeaponSystem {
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
-    this._applyEulerToOrient(inst, cfg.rotEulerDeg);
+    inst.orientGroup.rotation.set(0, degToRad(this.getYawDeg(id)), 0);
     inst.pivot.rotation.set(0, 0, 0);
 
     this.isReloading = false;
@@ -371,9 +381,7 @@ export class WeaponSystem {
       flash.rotation.z = Math.random() * Math.PI * 2;
     }
 
-    if (inst.actions.shoot && inst.mixer) {
-      inst.actions.shoot.reset().play();
-    }
+    if (inst.actions.shoot && inst.mixer) inst.actions.shoot.reset().play();
 
     if (this.audio) {
       if (inst.cfg.sound === 'glock' && this.audio.playGlock) this.audio.playGlock();
@@ -426,9 +434,7 @@ export class WeaponSystem {
     }
 
     const targetPos = this.basePos.clone();
-    if (this.isADS && !this.isReloading) {
-      targetPos.set(0.0, -0.14, -0.38);
-    }
+    if (this.isADS && !this.isReloading) targetPos.set(0.0, -0.14, -0.38);
     if (this.isReloading) targetPos.y -= 0.04;
     targetPos.x += bobX;
     targetPos.y -= bobY;
