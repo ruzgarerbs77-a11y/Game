@@ -60,6 +60,12 @@
   .setting-row label{color:#ccc;font-weight:600}
   .setting-row input[type="range"]{width:100%;accent-color:#ffcc00;height:28px}
   .setting-row button{background:rgba(255,255,255,.15);border:none;color:#fff;padding:10px;border-radius:8px;font-size:13px;font-weight:700}
+  #rotate-hint{position:fixed;inset:0;z-index:9500;background:rgba(10,12,18,.94);color:#fff;display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;text-align:center;padding:24px}
+  #rotate-hint strong{font-size:18px;color:#ffcc00}
+  #rotate-hint span{font-size:13px;color:#ccc;max-width:280px;line-height:1.4}
+  @media (orientation: portrait) {
+    #rotate-hint{display:flex}
+  }
 </style>
 <script type="importmap">
 {
@@ -73,6 +79,10 @@
 <body>
 <div id="app">
   <canvas id="game-canvas"></canvas>
+  <div id="rotate-hint">
+    <strong>Yatay Modda Oyna</strong>
+    <span>Sunum ve HUD hizası için telefonu yatay çevir; sayfa otomatik oturur.</span>
+  </div>
   <div id="error-banner" class="hidden">
     <span id="error-text">Hata</span>
     <button id="error-close">×</button>
@@ -124,7 +134,11 @@
   </div>
 </div>
 <script type="module">
-  import('./main.js?v=direct').catch((err) => {
+  // Bozuk buton koordinatı kalıntısını tek seferde temizle
+  try { localStorage.removeItem('fps_button_positions'); } catch (e) {}
+
+  const ver = new URLSearchParams(location.search).get('v') || 'direct';
+  import(`./main.js?v=${encodeURIComponent(ver)}`).catch((err) => {
     const banner = document.getElementById('error-banner');
     const text = document.getElementById('error-text');
     if (banner && text) {
