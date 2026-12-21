@@ -1,8 +1,7 @@
 // weapons.js — FPS silah sistemi (düzeltilmiş)
-// - weaponGroup doğrudan camera'ya bağlı (sahne ile çakışmaz)
-// - Her silah için ayrı offset / rotation / scale ayarı
-// - Namlu crosshair'e bakar (rotation.y = 0 veya PI, silaha göre)
-// - Kolların kesik kısmı ekran dışında kalacak şekilde geriye itilir
+// - weaponGroup (rigRoot) doğrudan camera'ya bağlı
+// - Her silah için ayrı offset / rotation / scale / zPush ayarı
+// - Kolların kesik arka kısmı ekran dışında kalacak şekilde hizalanır
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -36,6 +35,7 @@ export const EXTRA_PARTS = {
 };
 
 // Her silah için ayrı pozisyon / dönüş / ölçek ayarı
+// Not: Model hala sola/sağa bakıyorsa rotation[1] değerini -Math.PI/2, Math.PI/2 veya Math.PI yap.
 export const WEAPON_CONFIG = {
   glock: {
     id: 'glock',
@@ -51,15 +51,10 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.012,
     sound: 'glock',
 
-    // ---- Silah rig ayarları ----
-    // Sağ-alt köşe, kameraya yakın ama ekranın dışına taşmayacak şekilde
-    position: [0.24, -0.20, -0.42],
-    // rotation.y: namlu -Z (ileri) baksın diye 0; model ters geldiyse PI yap
-    rotation: [0, 0, 0],
-    // Normalize sonrası ek ölçek (1 = otomatik)
+    position: [0.22, -0.24, -0.34],
+    rotation: [0, -Math.PI / 2, 0],
     scale: 1.0,
-    // Modeli kameradan uzaklaştırmak için (kolların kesik kısmı dışarıda kalsın)
-    zPush: -0.05
+    zPush: 0.08
   },
   akm: {
     id: 'akm',
@@ -75,14 +70,13 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.02,
     sound: 'akm',
 
-    position: [0.26, -0.22, -0.55],
-    rotation: [0, 0, 0],
+    position: [0.25, -0.26, -0.40],
+    rotation: [0, -Math.PI / 2, 0],
     scale: 1.0,
-    zPush: -0.08
+    zPush: 0.10
   }
 };
 
-// Hedef silah uzunluğu (dünya birimi) — otomatik normalize
 const TARGET_LENGTH = 0.55;
 
 export class WeaponSystem {
@@ -96,15 +90,16 @@ export class WeaponSystem {
     this.weapons = {};
     this.currentId = null;
 
-    // Kameraya bağlı ana silah grubu
     this.rigRoot = new THREE.Group();
     this.rigRoot.name = 'WeaponRigRoot';
-    this.camera.add(this.rigRoot);
+    if (this.camera && !this.camera.children.includes(this.rigRoot)) {
+      this.camera.add(this.rigRoot);
+    }
 
-    // Varsayılan rig pozisyonu (bob için referans)
-    this.basePos = new THREE.Vector3(0.24, -0.20, -0.42);
+    this.basePos = new THREE.Vector3(0.22, -0.24, -0.34);
 
     this.isReloading = false;
+    this.reloadTimer = null;
     this.isADS = false;
     this.lastShot = 0;
     this.debugLog = [];
@@ -132,7 +127,7 @@ export class WeaponSystem {
       currentSlot: 'idle',
       ammo: cfg.magSize,
       maxAmmo: cfg.magSize,
-      root: new THREE.Group(),   // silah+kol grubu
+      root: new THREE.Group(),
       model: null,
       extraMixers: [],
       extraObjects: []
@@ -144,7 +139,7 @@ export class WeaponSystem {
       inst.gltf = gltf;
       const model = gltf.scene;
 
-      // ---- 1) Otomatik normalize (boyut) ----
+      // 1) Otomatik normalize
       model.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(model);
       const size = box.getSize(new THREE.Vector3());
@@ -157,37 +152,31 @@ export class WeaponSystem {
       model.scale.setScalar(scale);
       model.updateMatrixWorld(true);
 
-      // ---- 2) Merkezi orijine getir (pivot düzeltme) ----
+      // 2) Merkezi orijine getir
       const box2 = new THREE.Box3().setFromObject(model);
       const center2 = box2.getCenter(new THREE.Vector3());
       model.position.sub(center2);
 
-      // ---- 3) Kolların arka kısmı ekran dışında kalsın: -Z'ye it ----
-      model.position.z += (cfg.zPush || 0);
-
-      // ---- 4) Silah bazlı dönüş (namlu crosshair'e baksın) ----
-      // Modelin ileri yönü farklıysa cfg.rotation.y (0 veya PI) ile ayarlanır.
+      // 3) Silah bazlı dönüş (namlu ileri baksın)
       const rot = cfg.rotation || [0, 0, 0];
       model.rotation.set(rot[0], rot[1], rot[2]);
 
-      // ---- 5) Mesh ayarları ----
+      // 4) Kolların kesik arka kısmını ekran dışına it
+      model.position.z += (cfg.zPush || 0);
+
+      // 5) Mesh ayarları
       model.traverse(o => {
         if (o.isMesh) {
           o.frustumCulled = false;
           o.castShadow = false;
           o.receiveShadow = false;
           if (o.material) {
-            if (Array.isArray(o.material)) {
-              o.material.forEach(m => {
-                if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
-                m.depthTest = true;
-                m.depthWrite = true;
-              });
-            } else {
-              if (o.material.map) o.material.map.colorSpace = THREE.SRGBColorSpace;
-              o.material.depthTest = true;
-              o.material.depthWrite = true;
-            }
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            mats.forEach(m => {
+              if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
+              m.depthTest = true;
+              m.depthWrite = true;
+            });
           }
         }
       });
@@ -195,12 +184,12 @@ export class WeaponSystem {
       inst.root.add(model);
       inst.model = model;
 
-      // ---- 6) Animasyon mixer ----
+      // 6) Animasyon mixer
       inst.mixer = new THREE.AnimationMixer(model);
 
       const clipNames = gltf.animations.map(c => c.name);
       this.debugLog.push(`[${id}] clips: ${clipNames.join(', ') || '(yok)'}`);
-      this.debugLog.push(`[${id}] boyut: ${size.x.toFixed(2)}x${size.y.toFixed(2)}x${size.z.toFixed(2)} → scale=${scale.toFixed(4)}`);
+      this.debugLog.push(`[${id}] boyut: ${size.x.toFixed(2)}x${size.y.toFixed(2)}x${size.z.toFixed(2)} -> scale=${scale.toFixed(4)}`);
 
       this._mapAnimations(inst, gltf.animations, cfg.id);
       await this._loadExtraParts(inst);
@@ -254,7 +243,11 @@ export class WeaponSystem {
       try {
         const gltf = await this.loader.loadAsync(part.file);
         const obj = gltf.scene;
-        if (inst.model) obj.scale.copy(inst.model.scale);
+        if (inst.model) {
+          obj.scale.copy(inst.model.scale);
+          obj.rotation.copy(inst.model.rotation);
+          obj.position.copy(inst.model.position);
+        }
         inst.root.add(obj);
         inst.extraObjects.push(obj);
         if (gltf.animations && gltf.animations.length > 0) {
@@ -276,12 +269,16 @@ export class WeaponSystem {
     const inst = this.weapons[id];
     inst.root.visible = true;
 
-    // Silah bazlı rig konumu uygula
     const cfg = inst.cfg;
-    const p = cfg.position || [0.24, -0.20, -0.42];
+    const p = cfg.position || [0.22, -0.24, -0.34];
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
+    this.rigRoot.rotation.set(0, 0, 0);
 
+    if (this.reloadTimer) {
+      clearTimeout(this.reloadTimer);
+      this.reloadTimer = null;
+    }
     this.isReloading = false;
     this._playSlot('idle');
   }
@@ -335,7 +332,7 @@ export class WeaponSystem {
       act.loop = THREE.LoopOnce;
       act.clampWhenFinished = true;
       const onFinish = () => {
-        if (!this.isReloading) this._crossFadeTo('idle', 0.1);
+        if (!this.isReloading && this.getCurrent() === inst) this._crossFadeTo('idle', 0.1);
         inst.mixer.removeEventListener('finished', onFinish);
       };
       inst.mixer.addEventListener('finished', onFinish);
@@ -350,11 +347,15 @@ export class WeaponSystem {
     if (!inst || this.isReloading || inst.ammo >= inst.maxAmmo) return;
     this.isReloading = true;
     this._playSlot('reload', 0.1);
-    setTimeout(() => {
+    if (this.reloadTimer) clearTimeout(this.reloadTimer);
+    this.reloadTimer = setTimeout(() => {
       inst.ammo = inst.maxAmmo;
-      this.isReloading = false;
-      this._crossFadeTo('idle', 0.1);
-      if (window.__fpsUI) window.__fpsUI.updateAmmo(inst.ammo, inst.maxAmmo);
+      this.reloadTimer = null;
+      if (this.getCurrent() === inst) {
+        this.isReloading = false;
+        this._crossFadeTo('idle', 0.1);
+        if (window.__fpsUI) window.__fpsUI.updateAmmo(inst.ammo, inst.maxAmmo);
+      }
     }, inst.cfg.reloadTime * 1000);
     if (window.__fpsUI) window.__fpsUI.updateAmmo(inst.ammo, inst.maxAmmo);
   }
