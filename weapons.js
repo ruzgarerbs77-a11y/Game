@@ -1,4 +1,4 @@
-// weapons.js — FPS silah sistemi (tam, eksiksiz, Armature eksen & 2'li görünüm düzeltmeli)
+// weapons.js — FPS silah sistemi (tam, eksiksiz, ileri bakış düzeltmeli)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -47,10 +47,9 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.012,
     sound: 'glock',
 
-    // Sağ-alt FPS konumu
-    position: [0.32, -0.24, -0.45],
-    // Modelin namlusunu karşıya (-Z) almak için tek eksen
-    rotation: [0, -Math.PI / 2, 0],
+    // Sağ-alt FPS konumu + +X eksenindeki namluyu -Z'ye çevirme
+    position: [0.30, -0.24, -0.45],
+    rotation: [0, Math.PI / 2, 0],
     scale: 1.0,
     zPush: 0.0
   },
@@ -68,8 +67,8 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.02,
     sound: 'akm',
 
-    position: [0.35, -0.26, -0.52],
-    rotation: [0, -Math.PI / 2, 0],
+    position: [0.32, -0.26, -0.52],
+    rotation: [0, Math.PI / 2, 0],
     scale: 1.0,
     zPush: 0.0
   }
@@ -94,7 +93,7 @@ export class WeaponSystem {
       this.camera.add(this.rigRoot);
     }
 
-    this.basePos = new THREE.Vector3(0.32, -0.24, -0.45);
+    this.basePos = new THREE.Vector3(0.30, -0.24, -0.45);
 
     this.isReloading = false;
     this.reloadTimer = null;
@@ -275,7 +274,7 @@ export class WeaponSystem {
     inst.root.visible = true;
 
     const cfg = inst.cfg;
-    const p = cfg.position || [0.32, -0.24, -0.45];
+    const p = cfg.position || [0.30, -0.24, -0.45];
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
