@@ -1,5 +1,5 @@
 // weapons.js — Silah sistemi: GLB rig yükleme, otomatik ölçekleme,
-// animasyon alias eşleme, ayrı parça dosyaları, ateşleme, reload, ADS.
+// sağ-alt FPS konumu, animasyon alias eşleme, ayrı parça, ateşleme.
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -28,9 +28,7 @@ export const ANIM_ALIASES = {
 export const SLOT_NAMES = ['idle', 'shoot', 'reload', 'grip', 'walk', 'run', 'jump'];
 
 export const EXTRA_PARTS = {
-  akm: [
-    { file: './ak47_sarjor.glb', attachBone: null, name: 'mag' }
-  ],
+  akm: [{ file: './ak47_sarjor.glb', attachBone: null, name: 'mag' }],
   glock: []
 };
 
@@ -65,9 +63,8 @@ export const WEAPON_CONFIG = {
   }
 };
 
-// Hedef silah uzunluğu (dünya birimi ~ metre). Model ne boyutta olursa olsun
-// bu boyuta normalize edilir.
-const TARGET_LENGTH = 0.45;
+// Hedef silah uzunluğu (dünya birimi)
+const TARGET_LENGTH = 0.55;
 
 export class WeaponSystem {
   constructor(scene, camera, audio, collision) {
@@ -80,19 +77,16 @@ export class WeaponSystem {
     this.weapons = {};
     this.currentId = null;
 
-    // Rig kökü: kameranın sağ-alt önüne sabitlenir.
+    // Sağ-alt FPS konumu (kamera uzayında)
     this.rigRoot = new THREE.Group();
     this.camera.add(this.rigRoot);
-    this.rigRoot.position.set(0.22, -0.20, -0.50);
+    this.basePos = new THREE.Vector3(0.28, -0.24, -0.52);
+    this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, Math.PI, 0);
-
-    // Varsayılan rig pozisyonu (bob için referans)
-    this.basePos = new THREE.Vector3(0.22, -0.20, -0.50);
 
     this.isReloading = false;
     this.isADS = false;
     this.lastShot = 0;
-
     this.debugLog = [];
 
     this.pickups = [];
@@ -101,8 +95,7 @@ export class WeaponSystem {
   }
 
   async loadAll() {
-    const ids = Object.keys(WEAPON_CONFIG);
-    for (const id of ids) {
+    for (const id of Object.keys(WEAPON_CONFIG)) {
       await this._loadWeapon(id);
     }
   }
@@ -121,64 +114,41 @@ export class WeaponSystem {
       maxAmmo: cfg.magSize,
       root: new THREE.Group(),
       extraMixers: [],
-      extraObjects: []
+      extraObjects: [],
+      model: null
     };
     this.weapons[id] = inst;
 
     try {
       const gltf = await this.loader.loadAsync(cfg.modelFile);
       inst.gltf = gltf;
-
-      // --- OTOMATİK ÖLÇEKLEME VE ORTALAMA ---
       const model = gltf.scene;
 
-      // Önce bounding box ölç
+      // --- Otomatik normalize ---
       model.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(model);
       const size = box.getSize(new THREE.Vector3());
-      const center = box.getCenter(new THREE.Vector3());
-
-      // En büyük ekseni TARGET_LENGTH'e ölçekle
       const maxDim = Math.max(size.x, size.y, size.z);
-      let scale = 1;
-      if (maxDim > 0.0001) {
-        scale = TARGET_LENGTH / maxDim;
-      }
-      // Aşırı büyük/küçük model güvenliği
+      let scale = maxDim > 0.0001 ? TARGET_LENGTH / maxDim : 0.01;
       if (!isFinite(scale) || scale <= 0) scale = 0.01;
       scale = Math.max(0.0005, Math.min(scale, 500));
 
       model.scale.setScalar(scale);
       model.updateMatrixWorld(true);
 
-      // Yeniden ölç, merkezini orijine getir
+      // Merkezini orijine getir
       const box2 = new THREE.Box3().setFromObject(model);
       const center2 = box2.getCenter(new THREE.Vector3());
       model.position.sub(center2);
 
-      // Modelin ileri yönünü düzelt: çoğu FPS rig -Z'ye bakar.
-      // Model +Z'ye bakıyorsa 180° çevir.
-      // (Kullanıcı rig'ine göre bu değer değişebilir; aşağıdaki rotasyon
-      //  denendiğinde silah kameraya sırtını dönüyorsa PI yap.)
-      model.rotation.set(0, 0, 0);
-
-      // Mesh ayarları
       model.traverse(o => {
         if (o.isMesh) {
           o.frustumCulled = false;
-          o.castShadow = false;
-          o.receiveShadow = false;
           if (o.material) {
             if (Array.isArray(o.material)) {
-              o.material.forEach(m => {
-                if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
-                m.depthTest = true;
-                m.depthWrite = true;
-              });
-            } else {
-              if (o.material.map) o.material.map.colorSpace = THREE.SRGBColorSpace;
-              o.material.depthTest = true;
-              o.material.depthWrite = true;
+              o.material.forEach(m => { if (m.map) m.map.colorSpace = THREE.SRGBColorSpace; });
+            } else if (o.material.map) {
+              o.material.map.colorSpace = THREE.SRGBColorSpace;
             }
           }
         }
@@ -186,24 +156,22 @@ export class WeaponSystem {
 
       inst.root.add(model);
       inst.model = model;
-
-      // Mixer
       inst.mixer = new THREE.AnimationMixer(model);
 
       const clipNames = gltf.animations.map(c => c.name);
       this.debugLog.push(`[${id}] clips: ${clipNames.join(', ') || '(yok)'}`);
-      this.debugLog.push(`[${id}] orijinal boyut: ${size.x.toFixed(2)}x${size.y.toFixed(2)}x${size.z.toFixed(2)} → scale=${scale.toFixed(4)}`);
+      this.debugLog.push(`[${id}] boyut: ${size.x.toFixed(2)}x${size.y.toFixed(2)}x${size.z.toFixed(2)} → scale=${scale.toFixed(4)}`);
 
       this._mapAnimations(inst, gltf.animations, cfg.id);
       await this._loadExtraParts(inst);
     } catch (e) {
-      console.warn(`[weapons] ${cfg.modelFile} yüklenemedi (${e.message}), fallback kullanılacak`);
+      console.warn(`[weapons] ${cfg.modelFile} yüklenemedi (${e.message})`);
       const geo = new THREE.BoxGeometry(0.06, 0.12, 0.35);
       const mat = new THREE.MeshStandardMaterial({ color: 0x333333 });
       const mesh = new THREE.Mesh(geo, mat);
       inst.root.add(mesh);
       inst.model = mesh;
-      this.debugLog.push(`[${id}] FALLBACK geometri kullanıldı`);
+      this.debugLog.push(`[${id}] FALLBACK geometri`);
     }
 
     this.rigRoot.add(inst.root);
@@ -226,14 +194,10 @@ export class WeaponSystem {
         const action = inst.mixer.clipAction(found);
         action.enabled = true;
         action.clampWhenFinished = true;
-        if (slot === 'shoot' || slot === 'jump') {
-          action.loop = THREE.LoopOnce;
-        } else {
-          action.loop = THREE.LoopRepeat;
-        }
+        action.loop = (slot === 'shoot' || slot === 'jump') ? THREE.LoopOnce : THREE.LoopRepeat;
         inst.actions[slot] = action;
       } else {
-        this.debugLog.push(`[${weaponId}] '${slot}' clip bulunamadı`);
+        this.debugLog.push(`[${weaponId}] '${slot}' clip yok`);
       }
     }
 
@@ -250,24 +214,14 @@ export class WeaponSystem {
       try {
         const gltf = await this.loader.loadAsync(part.file);
         const obj = gltf.scene;
-        // Ana model ile aynı ölçeğe getir (ana modelin scale'ini uygula)
-        if (inst.model) {
-          obj.scale.copy(inst.model.scale);
-        }
+        if (inst.model) obj.scale.copy(inst.model.scale);
         inst.root.add(obj);
         inst.extraObjects.push(obj);
-
         if (gltf.animations && gltf.animations.length > 0) {
           const em = new THREE.AnimationMixer(obj);
-          const acts = gltf.animations.map(c => {
-            const a = em.clipAction(c);
-            a.loop = THREE.LoopRepeat;
-            return a;
-          });
-          acts.forEach(a => a.play());
+          gltf.animations.forEach(c => em.clipAction(c).play());
           inst.extraMixers.push(em);
         }
-        this.debugLog.push(`[${inst.id}] ekstra parça: ${part.file} (${gltf.animations.length} clip)`);
       } catch (e) {
         this.debugLog.push(`[${inst.id}] ekstra parça yok: ${part.file}`);
       }
@@ -277,13 +231,9 @@ export class WeaponSystem {
   equip(id) {
     if (!this.weapons[id]) return;
     if (this.currentId === id) return;
-    if (this.currentId) {
-      const old = this.weapons[this.currentId];
-      old.root.visible = false;
-    }
+    if (this.currentId) this.weapons[this.currentId].root.visible = false;
     this.currentId = id;
-    const inst = this.weapons[id];
-    inst.root.visible = true;
+    this.weapons[id].root.visible = true;
     this.isReloading = false;
     this._playSlot('idle');
   }
@@ -297,12 +247,8 @@ export class WeaponSystem {
     if (!inst) return;
     const act = inst.actions[slot];
     if (!act) return;
-    if (inst.activeAction && inst.activeAction !== act) {
-      inst.activeAction.fadeOut(fade);
-    }
-    act.reset();
-    act.fadeIn(fade);
-    act.play();
+    if (inst.activeAction && inst.activeAction !== act) inst.activeAction.fadeOut(fade);
+    act.reset(); act.fadeIn(fade); act.play();
     inst.activeAction = act;
     inst.currentSlot = slot;
   }
@@ -313,42 +259,26 @@ export class WeaponSystem {
     const act = inst.actions[slot];
     if (!act) return;
     if (inst.currentSlot === slot && slot !== 'shoot' && slot !== 'jump') return;
-    if (inst.activeAction && inst.activeAction !== act) {
-      inst.activeAction.fadeOut(fade);
-    }
-    act.reset();
-    act.fadeIn(fade);
-    act.play();
+    if (inst.activeAction && inst.activeAction !== act) inst.activeAction.fadeOut(fade);
+    act.reset(); act.fadeIn(fade); act.play();
     inst.activeAction = act;
     inst.currentSlot = slot;
   }
 
   setMovementState(state) {
     const inst = this.getCurrent();
-    if (!inst) return;
-    if (this.isReloading) return;
-    if (state === 'jump') {
-      this._crossFadeTo('jump', 0.05);
-      return;
-    }
-    if (inst.actions[state]) {
-      this._crossFadeTo(state, 0.15);
-    } else if (state === 'run' && inst.actions.walk) {
-      this._crossFadeTo('walk', 0.15);
-    } else {
-      this._crossFadeTo('idle', 0.2);
-    }
+    if (!inst || this.isReloading) return;
+    if (state === 'jump') { this._crossFadeTo('jump', 0.05); return; }
+    if (inst.actions[state]) this._crossFadeTo(state, 0.15);
+    else if (state === 'run' && inst.actions.walk) this._crossFadeTo('walk', 0.15);
+    else this._crossFadeTo('idle', 0.2);
   }
 
   tryShoot(now) {
     const inst = this.getCurrent();
-    if (!inst) return false;
-    if (this.isReloading) return false;
+    if (!inst || this.isReloading) return false;
     if (now - this.lastShot < inst.cfg.fireRate) return false;
-    if (inst.ammo <= 0) {
-      this.reload();
-      return false;
-    }
+    if (inst.ammo <= 0) { this.reload(); return false; }
     this.lastShot = now;
     inst.ammo--;
     this._playSlot('shoot', 0.02);
@@ -369,9 +299,7 @@ export class WeaponSystem {
 
   reload() {
     const inst = this.getCurrent();
-    if (!inst) return;
-    if (this.isReloading) return;
-    if (inst.ammo >= inst.maxAmmo) return;
+    if (!inst || this.isReloading || inst.ammo >= inst.maxAmmo) return;
     this.isReloading = true;
     this._playSlot('reload', 0.1);
     setTimeout(() => {
@@ -387,11 +315,8 @@ export class WeaponSystem {
     this.isADS = active;
     const inst = this.getCurrent();
     if (!inst) return;
-    if (active && inst.actions.grip) {
-      this._crossFadeTo('grip', 0.12);
-    } else if (!active && !this.isReloading) {
-      this._crossFadeTo('idle', 0.12);
-    }
+    if (active && inst.actions.grip) this._crossFadeTo('grip', 0.12);
+    else if (!active && !this.isReloading) this._crossFadeTo('idle', 0.12);
   }
 
   update(dt) {
@@ -416,11 +341,9 @@ export class WeaponSystem {
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = -0.25;
     group.add(ring);
-
     group.position.copy(position);
     group.position.y = position.y + 0.4;
     this.pickupGroup.add(group);
-
     const pickup = { id, object: group, baseY: group.position.y, taken: false };
     this.pickups.push(pickup);
     return pickup;
@@ -435,8 +358,7 @@ export class WeaponSystem {
       p.object.position.y = p.baseY + Math.sin(t * 2 + i) * 0.08;
       const dx = p.object.position.x - playerPos.x;
       const dz = p.object.position.z - playerPos.z;
-      const dist = Math.sqrt(dx * dx + dz * dz);
-      if (dist < 1.2) {
+      if (Math.sqrt(dx * dx + dz * dz) < 1.2) {
         p.taken = true;
         this.pickupGroup.remove(p.object);
         this.pickups.splice(i, 1);
