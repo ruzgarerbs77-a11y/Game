@@ -1,4 +1,4 @@
-// weapons.js — FPS silah sistemi (yön kilidi, garantili reload, fallback zinciri, tam sürüm)
+// weapons.js — FPS silah sistemi (çakışmasız yön kilidi, garantili reload, AKM + Glock)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -31,7 +31,8 @@ export const EXTRA_PARTS = {
   glock: []
 };
 
-const STORAGE_YAW_KEY = 'fps_weapon_yaw_v1';
+const STORAGE_YAW_KEY = 'fps_weapon_yaw_v2';
+const YAW_CANDIDATES = [0, -Math.PI / 2, Math.PI, Math.PI / 2];
 
 function loadSavedYawMap() {
   try {
@@ -51,44 +52,12 @@ function saveYawMap(map) {
 }
 
 export const WEAPON_CONFIG = {
-  glock: {
-    id: 'glock',
-    enabled: true,
-    displayName: 'Glock 19',
-    modelFile: './glock_rig.glb',
-    fallbackFiles: [
-      './Game/glock_rig.glb',
-      './glock.glb',
-      './Rigged Glock 19 by PuKkBuMXDD - gDhOo5jkNX.glb'
-    ],
-    magSize: 12,
-    fireRate: 0.16,
-    damage: 25,
-    reloadTime: 1.5,
-    adsFov: 55,
-    normalFov: 75,
-    recoilPitch: 0.048,
-    recoilYaw: 0.015,
-    sound: 'glock',
-
-    // İki kollu FPS tutuşu için sağ-alt merkez
-    position: [0.18, -0.22, -0.46],
-    // Sağa bakma sorununu kırmak için varsayılan -PI/2; gerekirse otomatik hizalama override eder
-    rotation: [0, -Math.PI / 2, 0],
-    autoOrientForward: true,
-    scale: 1.0,
-    zPush: 0.0
-  },
   akm: {
     id: 'akm',
     enabled: true,
     displayName: 'AKM',
     modelFile: './akm_rig.glb',
-    fallbackFiles: [
-      './Game/akm_rig.glb',
-      './akm.glb',
-      './ak47_rig.glb'
-    ],
+    fallbackFiles: ['./Game/akm_rig.glb', './akm.glb', './ak47_rig.glb'],
     magSize: 30,
     fireRate: 0.11,
     damage: 32,
@@ -99,16 +68,39 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.024,
     sound: 'akm',
 
-    position: [0.20, -0.24, -0.52],
+    // Sağ-alt FPS tutuşu (ekrandaki aşağı/yatay kaymayı toparlar)
+    position: [0.22, -0.17, -0.52],
+    // Namlu -Z (karşıya) bakacak şekilde başlangıç açısı
     rotation: [0, -Math.PI / 2, 0],
-    autoOrientForward: true,
+    modelOffsetRot: [0, 0, 0],
+    scale: 1.0,
+    zPush: 0.0
+  },
+  glock: {
+    id: 'glock',
+    enabled: true,
+    displayName: 'Glock 19',
+    modelFile: './glock_rig.glb',
+    fallbackFiles: ['./Game/glock_rig.glb', './glock17_rig.glb', './glock.glb'],
+    magSize: 12,
+    fireRate: 0.16,
+    damage: 25,
+    reloadTime: 1.5,
+    adsFov: 55,
+    normalFov: 75,
+    recoilPitch: 0.048,
+    recoilYaw: 0.015,
+    sound: 'glock',
+
+    position: [0.20, -0.16, -0.46],
+    rotation: [0, -Math.PI / 2, 0],
+    modelOffsetRot: [0, 0, 0],
     scale: 1.0,
     zPush: 0.0
   }
 };
 
 const TARGET_LENGTH = 0.56;
-const YAW_CANDIDATES = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
 
 function buildProceduralWeapon(id) {
   const group = new THREE.Group();
@@ -226,14 +218,14 @@ export class WeaponSystem {
 
     this.savedYawMap = loadSavedYawMap();
 
-    this.basePos = new THREE.Vector3(0.18, -0.22, -0.46);
+    this.basePos = new THREE.Vector3(0.22, -0.17, -0.52);
     this.baseRot = new THREE.Euler(0, -Math.PI / 2, 0);
 
     this.recoilOffset = 0;
     this.recoilPitch = 0;
     this.flashTimer = 0;
     this.reloadProgress = 0;
-    this.reloadPhase = 'idle'; // 'idle' | 'out' | 'in'
+    this.reloadPhase = 'idle';
     this.walkTime = 0;
     this.moveSpeed = 0;
     this.movementState = 'idle';
@@ -255,21 +247,6 @@ export class WeaponSystem {
     if (this.camera && !this.camera.children.includes(this.rigRoot)) {
       this.camera.add(this.rigRoot);
     }
-  }
-
-  _computeAutoYaw(size, cfgYaw) {
-    // Modelin X ve Z boyutları birbirine çok yakınsa kullanıcı/config yaw'ını koru.
-    // X belirgin uzunsa model +X/-X ekseninde yatıyor olabilir; Z belirgin uzunsa 0 veya PI.
-    const dx = size.x;
-    const dz = size.z;
-    if (Math.abs(dx - dz) < Math.max(dx, dz) * 0.25) {
-      return cfgYaw;
-    }
-    if (dx > dz * 1.35) {
-      // Genelde Blender/GLB silahları +X'e bakar -> -PI/2 ile -Z'ye çevir
-      return -Math.PI / 2;
-    }
-    return 0;
   }
 
   async loadAll() {
@@ -312,12 +289,10 @@ export class WeaponSystem {
       model: null,
       magCandidate: null,
       magProxy: null,
-      autoYaw: (cfg.rotation && cfg.rotation[1]) || 0,
       extraMixers: [],
       extraObjects: []
     };
 
-    // Yeniden yüklemede eski çocukları temizle
     inst.pivot.clear();
     if (!inst.root.children.includes(inst.pivot)) {
       inst.root.add(inst.pivot);
@@ -326,8 +301,8 @@ export class WeaponSystem {
 
     const candidates = [cfg.modelFile, ...(cfg.fallbackFiles || [])];
     const loaded = await this._tryLoadGLTF(candidates);
-
     const cfgRot = cfg.rotation || [0, -Math.PI / 2, 0];
+    const offsetRot = cfg.modelOffsetRot || [0, 0, 0];
 
     if (loaded) {
       const { gltf, file } = loaded;
@@ -371,23 +346,20 @@ export class WeaponSystem {
 
       model.scale.setScalar(scale);
       model.position.set(
-        -center.x * scale * 0.35,
-        -center.y * scale * 0.25,
-        -center.z * scale * 0.35
+        -center.x * scale * 0.25,
+        -center.y * scale * 0.15,
+        -center.z * scale * 0.25
       );
-      model.rotation.set(0, 0, 0);
+      model.rotation.set(offsetRot[0], offsetRot[1], offsetRot[2]);
 
-      inst.autoYaw = cfg.autoOrientForward ? this._computeAutoYaw(size, cfgRot[1]) : cfgRot[1];
-
-      // Şarjör mesh'i yoksa görünür reload proxy'si bağla
       const magProxy = buildFallbackMagProxy();
       magProxy.position.set(0, -0.04, -0.05);
       inst.pivot.add(magProxy);
       inst.magProxy = magProxy;
 
       inst.pivot.add(model);
-      const savedYaw = typeof this.savedYawMap[id] === 'number' ? this.savedYawMap[id] : inst.autoYaw;
-      inst.pivot.rotation.set(cfgRot[0], savedYaw, cfgRot[2]);
+      const yaw = typeof this.savedYawMap[id] === 'number' ? this.savedYawMap[id] : cfgRot[1];
+      inst.pivot.rotation.set(cfgRot[0], yaw, cfgRot[2]);
       inst.pivot.position.set(0, 0, cfg.zPush || 0);
       inst.model = model;
 
@@ -395,14 +367,13 @@ export class WeaponSystem {
       this._mapAnimations(inst, gltf.animations, cfg.id);
 
       const clipNames = gltf.animations.map(c => c.name);
-      this.debugLog.push(`[${id}] ${file} | yaw=${savedYaw.toFixed(2)} | clips: ${clipNames.join(', ') || '(yok)'}`);
+      this.debugLog.push(`[${id}] ${file} | yaw=${yaw.toFixed(2)} | clips: ${clipNames.join(', ') || '(yok)'}`);
       await this._loadExtraParts(inst);
     } else {
       const model = buildProceduralWeapon(id);
-      inst.autoYaw = 0;
       inst.pivot.add(model);
-      const savedYaw = typeof this.savedYawMap[id] === 'number' ? this.savedYawMap[id] : 0;
-      inst.pivot.rotation.set(cfgRot[0], savedYaw, cfgRot[2]);
+      const yaw = typeof this.savedYawMap[id] === 'number' ? this.savedYawMap[id] : 0;
+      inst.pivot.rotation.set(cfgRot[0], yaw, cfgRot[2]);
       inst.pivot.position.set(0, 0, cfg.zPush || 0);
       inst.model = model;
       this.debugLog.push(`[${id}] GLB bulunamadı -> procedural FPS modeli`);
@@ -525,9 +496,9 @@ export class WeaponSystem {
     inst.root.visible = true;
 
     const cfg = inst.cfg;
-    const p = cfg.position || [0.18, -0.22, -0.46];
+    const p = cfg.position || [0.22, -0.17, -0.52];
     const r = cfg.rotation || [0, -Math.PI / 2, 0];
-    const yaw = typeof this.savedYawMap[id] === 'number' ? this.savedYawMap[id] : (inst.autoYaw ?? r[1]);
+    const yaw = typeof this.savedYawMap[id] === 'number' ? this.savedYawMap[id] : r[1];
 
     this.basePos.set(p[0], p[1], p[2]);
     this.baseRot.set(r[0], yaw, r[2]);
@@ -697,7 +668,7 @@ export class WeaponSystem {
     const targetPos = this.basePos.clone();
     if (this.isADS && !this.isReloading) {
       targetPos.x = 0.0;
-      targetPos.y = -0.145;
+      targetPos.y = -0.135;
       targetPos.z = -0.37;
     }
     if (this.isReloading) {
@@ -720,7 +691,6 @@ export class WeaponSystem {
       const dropCurve = p < 0.5 ? p * 2 : (1 - p) * 2;
       const arch = Math.sin(p * Math.PI);
 
-      // GLB'de reload klibi yoksa veya kilitliyse her durumda görünür şarjör/eğim animasyonu çalıştır
       if (!hasReloadClip) {
         inst.pivot.rotation.x = this.baseRot.x - 0.52 * arch;
         inst.pivot.rotation.z = this.baseRot.z + 0.42 * arch;
