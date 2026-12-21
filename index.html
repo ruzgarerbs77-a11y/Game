@@ -15,7 +15,7 @@
   </script>
 </head>
 <body>
-  <!-- Sadece HUD (HP, Skor, Silah, Mermi) ve Joystick kaldı -->
+  <!-- HUD -->
   <div id="hud">
     <div id="hp">HP 100</div>
     <div id="skor">SKOR 0</div>
@@ -23,17 +23,26 @@
       <span id="weapon-name">Glock 19</span>
       <span id="ammo">12/12</span>
     </div>
+    <div id="debug-panel"></div>
   </div>
 
-  <!-- Dokunmatik kontroller (Telefon/Canta yok) -->
-  <div id="controls">
-    <div id="joystick-zone">
-      <div id="joystick-knob"></div>
-    </div>
-    <button id="btn-ads">ADS</button>
-    <button id="btn-fire">ATEŞ</button>
-    <button id="btn-jump">ZIPLA</button>
-    <button id="btn-reload">ŞARJÖR</button>
+  <!-- Sol Butonlar -->
+  <div id="left-buttons">
+    <button id="btn-bag" class="round-btn">ÇANTA</button>
+    <button id="btn-settings" class="round-btn">AYAR</button>
+  </div>
+
+  <!-- Joystick -->
+  <div id="joystick-zone">
+    <div id="joystick-knob"></div>
+  </div>
+
+  <!-- Sağ Butonlar -->
+  <div id="right-buttons">
+    <button id="btn-ads" class="round-btn">ADS</button>
+    <button id="btn-fire" class="round-btn">ATEŞ</button>
+    <button id="btn-jump" class="round-btn">ZIPLA</button>
+    <button id="btn-reload" class="round-btn">ŞARJÖR</button>
   </div>
 
   <script type="module" src="./main.js"></script>
