@@ -1,14 +1,14 @@
-// weapons.js — FPS silah sistemi (tam, eksiksiz, ileri bakış düzeltmeli)
+// weapons.js — FPS silah sistemi (AKM geçici iptal, yeni Glock 19 rig + animasyon eşleştirme)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 export const ANIM_ALIASES = {
   glock: {
-    idle:   ['idle', 'glock_idle', 'rifle_idle', 'gun_idle', 'arm_idle'],
-    shoot:  ['shoot', 'fire', 'glock_shoot', 'glock_fire', 'gun_shoot'],
-    reload: ['reload', 'glock_reload', 'gun_reload', 'reload_01'],
-    grip:   ['grip', 'ads', 'aim', 'glock_aim'],
+    idle:   ['idle', 'glock_idle', 'rifle_idle', 'gun_idle', 'arm_idle', 'rest', 'pose', 'stand'],
+    shoot:  ['shoot', 'fire', 'glock_shoot', 'glock_fire', 'gun_shoot', 'attack', 'shot', 'trigger'],
+    reload: ['reload', 'glock_reload', 'gun_reload', 'reload_01', 'mag'],
+    grip:   ['grip', 'ads', 'aim', 'glock_aim', 'ironsight'],
     walk:   ['walk', 'glock_walk', 'walk_01'],
     run:    ['run', 'glock_run', 'sprint', 'run_01'],
     jump:   ['jump', 'glock_jump', 'air', 'leap']
@@ -26,7 +26,6 @@ export const ANIM_ALIASES = {
 
 export const SLOT_NAMES = ['idle', 'shoot', 'reload', 'grip', 'walk', 'run', 'jump'];
 
-// Çift AK/şarjör görünümünü engellemek için varsayılan boş
 export const EXTRA_PARTS = {
   akm: [],
   glock: []
@@ -35,8 +34,9 @@ export const EXTRA_PARTS = {
 export const WEAPON_CONFIG = {
   glock: {
     id: 'glock',
-    displayName: 'Glock',
-    modelFile: './glock_rig.glb',
+    enabled: true,
+    displayName: 'Glock 19',
+    modelFile: './Rigged Glock 19 by PuKkBuMXDD - gDhOo5jkNX.glb',
     magSize: 12,
     fireRate: 0.16,
     damage: 18,
@@ -47,7 +47,7 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.012,
     sound: 'glock',
 
-    // Sağ-alt FPS konumu + +X eksenindeki namluyu -Z'ye çevirme
+    // Sağ-alt FPS duruşu (modelin durma/konum ayarı)
     position: [0.30, -0.24, -0.45],
     rotation: [0, Math.PI / 2, 0],
     scale: 1.0,
@@ -55,6 +55,7 @@ export const WEAPON_CONFIG = {
   },
   akm: {
     id: 'akm',
+    enabled: false, // Geçici iptal (silinmedi)
     displayName: 'AKM',
     modelFile: './akm_rig.glb',
     magSize: 30,
@@ -108,6 +109,10 @@ export class WeaponSystem {
 
   async loadAll() {
     for (const id of Object.keys(WEAPON_CONFIG)) {
+      if (WEAPON_CONFIG[id].enabled === false) {
+        this.debugLog.push(`[${id}] geçici iptal (enabled: false)`);
+        continue;
+      }
       await this._loadWeapon(id);
     }
   }
@@ -133,11 +138,11 @@ export class WeaponSystem {
     this.weapons[id] = inst;
 
     try {
-      const gltf = await this.loader.loadAsync(cfg.modelFile);
+      const encodedFile = encodeURI(cfg.modelFile);
+      const gltf = await this.loader.loadAsync(encodedFile);
       inst.gltf = gltf;
       const model = gltf.scene;
 
-      // Tekrarlanan mesh/isim kontrolü (çift görünüm varsa gizle)
       const seenMeshNames = new Set();
       model.traverse(o => {
         if (o.isMesh || o.isSkinnedMesh) {
@@ -231,9 +236,18 @@ export class WeaponSystem {
       }
     }
 
+    // Idle yoksa ilk mevcut klibi durma (base) referansı olarak kullan
     if (inst.actions.idle) {
       inst.actions.idle.play();
       inst.activeAction = inst.actions.idle;
+      inst.currentSlot = 'idle';
+    } else if (animations.length > 0) {
+      const fallbackAction = inst.mixer.clipAction(animations[0]);
+      fallbackAction.enabled = true;
+      fallbackAction.loop = THREE.LoopRepeat;
+      fallbackAction.play();
+      inst.actions.idle = fallbackAction;
+      inst.activeAction = fallbackAction;
       inst.currentSlot = 'idle';
     }
   }
@@ -242,7 +256,7 @@ export class WeaponSystem {
     const parts = EXTRA_PARTS[inst.id] || [];
     for (const part of parts) {
       try {
-        const gltf = await this.loader.loadAsync(part.file);
+        const gltf = await this.loader.loadAsync(encodeURI(part.file));
         const obj = gltf.scene;
         if (inst.model) {
           obj.scale.copy(inst.model.scale);
@@ -294,7 +308,7 @@ export class WeaponSystem {
   _playSlot(slot, fade = 0.12) {
     const inst = this.getCurrent();
     if (!inst) return;
-    const act = inst.actions[slot];
+    const act = inst.actions[slot] || inst.actions.idle;
     if (!act) return;
     if (inst.activeAction && inst.activeAction !== act) inst.activeAction.fadeOut(fade);
     act.reset(); act.fadeIn(fade); act.play();
@@ -305,7 +319,7 @@ export class WeaponSystem {
   _crossFadeTo(slot, fade = 0.08) {
     const inst = this.getCurrent();
     if (!inst) return;
-    const act = inst.actions[slot];
+    const act = inst.actions[slot] || inst.actions.idle;
     if (!act) return;
     if (inst.currentSlot === slot && slot !== 'shoot' && slot !== 'jump') return;
     if (inst.activeAction && inst.activeAction !== act) inst.activeAction.fadeOut(fade);
@@ -330,17 +344,25 @@ export class WeaponSystem {
     if (inst.ammo <= 0) { this.reload(); return false; }
     this.lastShot = now;
     inst.ammo--;
-    this._playSlot('shoot', 0.02);
-    const act = inst.actions.shoot;
-    if (act) {
-      act.loop = THREE.LoopOnce;
-      act.clampWhenFinished = true;
-      const onFinish = () => {
-        if (!this.isReloading && this.getCurrent() === inst) this._crossFadeTo('idle', 0.1);
-        inst.mixer.removeEventListener('finished', onFinish);
+
+    const shootAct = inst.actions.shoot;
+    if (shootAct) {
+      shootAct.loop = THREE.LoopOnce;
+      shootAct.clampWhenFinished = true;
+      this._playSlot('shoot', 0.02);
+      const onFinish = (e) => {
+        if (e.action === shootAct) {
+          inst.mixer.removeEventListener('finished', onFinish);
+          if (!this.isReloading && this.getCurrent() === inst) {
+            this._crossFadeTo('idle', 0.12);
+          }
+        }
       };
       inst.mixer.addEventListener('finished', onFinish);
+    } else {
+      this._playSlot('idle', 0.05);
     }
+
     if (inst.cfg.sound === 'glock') this.audio.playGlock();
     else this.audio.playAKM();
     return true;
