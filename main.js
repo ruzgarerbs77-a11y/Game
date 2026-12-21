@@ -1,4 +1,4 @@
-// main.js — Oyun çekirdeği (tam ve eksiksiz)
+// main.js — Oyun çekirdeği (tam ve eksiksiz, debug + silah yönü uyumlu)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -179,7 +179,14 @@ weapons.loadAll().then(() => {
   console.log('[weapons] yüklendi. Debug:');
   weapons.debugLog.forEach(l => console.log(l));
   const dp = document.getElementById('debug-panel');
-  if (dp) dp.textContent = weapons.debugLog.join('\n');
+  if (dp) {
+    dp.classList.remove('hidden');
+    if (typeof weapons._syncDebugPanel === 'function') {
+      weapons._syncDebugPanel();
+    } else {
+      dp.textContent = weapons.debugLog.join('\n');
+    }
+  }
 });
 
 // Envanter
@@ -308,7 +315,6 @@ window.addEventListener('mousedown', unlockAudioOnce, { passive: true });
 let lastTime = performance.now();
 let accum = 0;
 const FIXED_DT = 1 / 90;
-let walkCycle = 0;
 
 function updatePlayer(dt) {
   const jx = player.joyX || 0;
@@ -365,24 +371,11 @@ function updatePlayer(dt) {
   camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
 
   if (isMoving && player.onGround) {
-    walkCycle += dt * (isRunning ? 12 : 8);
     weapons.setMovementState(isRunning ? 'run' : 'walk');
   } else if (!player.onGround) {
     weapons.setMovementState('jump');
   } else {
     weapons.setMovementState('idle');
-  }
-
-  // Silah sallanması: basePos'u weapons.js'ten al (her silah için ayrı pozisyon)
-  const bp = weapons && weapons.basePos;
-  if (weapons && weapons.rigRoot && bp) {
-    if (isMoving && player.onGround) {
-      const bob = Math.sin(walkCycle) * 0.012;
-      const bob2 = Math.cos(walkCycle * 2) * 0.008;
-      weapons.rigRoot.position.set(bp.x + bob2, bp.y + Math.abs(bob), bp.z);
-    } else {
-      weapons.rigRoot.position.lerp(bp, 0.12);
-    }
   }
 }
 
