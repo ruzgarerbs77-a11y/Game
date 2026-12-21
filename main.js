@@ -61,7 +61,9 @@ const player = {
   speedRun: 6.8,
   jumpVel: 5.2,
   gravity: -16,
-  eyeHeight: 1.65
+  eyeHeight: 1.65,
+  joyX: 0,
+  joyY: 0
 };
 
 // ---------- HARİTA / ÇARPIŞMA ----------
@@ -88,24 +90,19 @@ const mapFile = './map.glb';
       }
     });
 
-    // Collider'ları hesapla (büyük mesh'lerin bounding box'ları)
     const colliders = [];
     mapMeshes.forEach(mesh => {
       mesh.updateWorldMatrix(true, false);
       const box = new THREE.Box3().setFromObject(mesh);
       const size = box.getSize(new THREE.Vector3());
-      // sadece duvar gibi dik olanlar
       if (size.y > 1.0 && (size.x < 6 || size.z < 6)) {
         colliders.push(box);
       }
-      // her zaman duvar olarak ekle (kutu benzeri)
-      // zemin değilse ekle:
       if (size.y > 0.4 && size.x < 12 && size.z < 12 && !(size.y < 0.6 && Math.abs(box.min.y) < 0.5)) {
         colliders.push(box);
       }
     });
 
-    // Sınırlar
     const overall = new THREE.Box3().setFromObject(gltf.scene);
     const bounds = {
       min: new THREE.Vector3(overall.min.x + 0.5, overall.min.y, overall.min.z + 0.5),
@@ -114,7 +111,6 @@ const mapFile = './map.glb';
 
     collision = new CollisionSystem(scene, colliders, bounds, player.respawnY);
 
-    // Güvenli spawn: harita üstü
     const groundY = collision.sampleGround(new THREE.Vector3(0, overall.max.y, 0), mapMeshes);
     const spawnY = groundY !== null ? groundY : (overall.min.y + 1);
     player.spawn.set(0, spawnY, 5);
@@ -123,7 +119,6 @@ const mapFile = './map.glb';
     mapLoaded = true;
   } catch (e) {
     console.warn('[map] map.glb yüklenemedi, fallback zemin:', e.message);
-    // Basit fallback zemin
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(60, 60),
       new THREE.MeshStandardMaterial({ color: 0x445544 })
@@ -132,7 +127,6 @@ const mapFile = './map.glb';
     scene.add(ground);
     mapMeshes.push(ground);
 
-    // Birkaç kutu duvar
     for (let i = 0; i < 8; i++) {
       const box = new THREE.Mesh(
         new THREE.BoxGeometry(2, 2.5, 2),
@@ -168,10 +162,14 @@ const mapFile = './map.glb';
 const audio = new AudioManager();
 window.__fpsAudio = audio;
 
+// ---------- HUD ----------
+const hud = new HUD();
+window.__fpsUI = hud;
+
 // ---------- SİLAH SİSTEMİ ----------
 const weapons = new WeaponSystem(scene, camera, audio, collision);
+
 weapons.loadAll().then(() => {
-  // İlk silah Glock
   weapons.equip('glock');
   const inst = weapons.getCurrent();
   if (inst) {
@@ -180,20 +178,14 @@ weapons.loadAll().then(() => {
   }
   console.log('[weapons] yüklendi. Debug:');
   weapons.debugLog.forEach(l => console.log(l));
-  // debug panele yaz
   const dp = document.getElementById('debug-panel');
   if (dp) dp.textContent = weapons.debugLog.join('\n');
 });
 
-// ---------- HUD ----------
-const hud = new HUD();
-window.__fpsUI = hud;
-
-// Başlangıç silah durumu
+// Envanter
 window.__bagItems = [];
 window.__currentWeapon = null;
 
-// Envanter: her iki silah da mevcut
 function refreshBagItems() {
   const items = [];
   for (const id of Object.keys(WEAPON_CONFIG)) {
@@ -218,10 +210,8 @@ hud.onShoot = () => {
     const inst = weapons.getCurrent();
     if (inst) {
       hud.updateAmmo(inst.ammo, inst.maxAmmo);
-      // geri tepme
       player.pitch += inst.cfg.recoilPitch;
       player.yaw += (Math.random() - 0.5) * inst.cfg.recoilYaw * 2;
-      // skor
       player.score += 1;
       hud.updateScore(player.score);
     }
@@ -256,7 +246,6 @@ hud.onADS = (active) => {
 };
 
 hud.onMove = (dx, dy) => {
-  // joystick yönü: dx sağ/sol, dy yukarı/aşağı (aşağı +)
   player.joyX = dx;
   player.joyY = dy;
 };
@@ -283,7 +272,6 @@ hud.onDrop = () => {
   const inst = weapons.getCurrent();
   if (!inst) return;
   const pos = player.pos.clone();
-  // önüne bırak
   const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   pos.addScaledVector(forward, 1.2);
   weapons.dropWeaponAt(inst.id, pos);
@@ -297,14 +285,23 @@ hud.onUIBlock = (blocked) => {
   }
 };
 
-// İlk dokunuşta ses kilidini aç
+// ---------- SES KİLİDİ AÇMA ----------
+let audioUnlockedOnce = false;
 function unlockAudioOnce() {
+  if (audioUnlockedOnce) return;
+  audioUnlockedOnce = true;
   audio.unlock();
   audio.setVolume(hud.settings.volume);
+  setTimeout(() => audio.unlock(), 60);
+  setTimeout(() => audio.unlock(), 250);
   window.removeEventListener('touchstart', unlockAudioOnce);
+  window.removeEventListener('touchend', unlockAudioOnce);
+  window.removeEventListener('click', unlockAudioOnce);
   window.removeEventListener('mousedown', unlockAudioOnce);
 }
 window.addEventListener('touchstart', unlockAudioOnce, { passive: true });
+window.addEventListener('touchend', unlockAudioOnce, { passive: true });
+window.addEventListener('click', unlockAudioOnce, { passive: true });
 window.addEventListener('mousedown', unlockAudioOnce, { passive: true });
 
 // ---------- HAREKET GÜNCELLEME ----------
@@ -314,11 +311,9 @@ const FIXED_DT = 1 / 90;
 let walkCycle = 0;
 
 function updatePlayer(dt) {
-  // Joystick yönü
   const jx = player.joyX || 0;
   const jy = player.joyY || 0;
 
-  // Kamera yönüne göre hareket
   const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
   const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
 
@@ -331,19 +326,15 @@ function updatePlayer(dt) {
   const isRunning = Math.abs(jy) > 0.7 || Math.abs(jx) > 0.7;
   const speed = isRunning ? player.speedRun : player.speedWalk;
 
-  // Yatay hız
   const targetVX = moveDir.x * speed;
   const targetVZ = moveDir.z * speed;
 
-  // Yumuşak ivme
   const accel = 12;
   player.vel.x += (targetVX - player.vel.x) * Math.min(1, accel * dt);
   player.vel.z += (targetVZ - player.vel.z) * Math.min(1, accel * dt);
 
-  // Dikey
   player.vel.y += player.gravity * dt;
 
-  // Delta
   const delta = new THREE.Vector3(
     player.vel.x * dt,
     player.vel.y * dt,
@@ -352,7 +343,6 @@ function updatePlayer(dt) {
 
   const newPos = collision.moveWithSlide(player.pos, delta, mapMeshes);
 
-  // Zemin kontrolü
   const groundY = collision.sampleGround(newPos, mapMeshes);
   if (groundY !== null && newPos.y <= groundY + 0.01) {
     newPos.y = groundY;
@@ -364,7 +354,6 @@ function updatePlayer(dt) {
 
   player.pos.copy(newPos);
 
-  // Düşme koruması
   if (collision.checkFall(player.pos)) {
     player.pos.copy(player.spawn);
     player.vel.set(0, 0, 0);
@@ -372,11 +361,9 @@ function updatePlayer(dt) {
     hud.updateHP(player.hp);
   }
 
-  // Kamera pozisyonu
   camera.position.set(player.pos.x, player.pos.y + player.eyeHeight, player.pos.z);
   camera.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
 
-  // Hareket animasyonu
   if (isMoving && player.onGround) {
     walkCycle += dt * (isRunning ? 12 : 8);
     weapons.setMovementState(isRunning ? 'run' : 'walk');
@@ -386,13 +373,12 @@ function updatePlayer(dt) {
     weapons.setMovementState('idle');
   }
 
-  // Silah sallanması (bob)
   if (isMoving && player.onGround) {
     const bob = Math.sin(walkCycle) * 0.012;
     const bob2 = Math.cos(walkCycle * 2) * 0.008;
-    weapons.rigRoot.position.set(0.26 + bob2, -0.26 + Math.abs(bob), -0.55);
+    weapons.rigRoot.position.set(0.28 + bob2, -0.24 + Math.abs(bob), -0.52);
   } else {
-    weapons.rigRoot.position.lerp(new THREE.Vector3(0.26, -0.26, -0.55), 0.12);
+    weapons.rigRoot.position.lerp(new THREE.Vector3(0.28, -0.24, -0.52), 0.12);
   }
 }
 
@@ -412,13 +398,10 @@ function animate() {
     accum -= FIXED_DT;
   }
 
-  // Silah animasyonları
   weapons.update(dt);
 
-  // Pickup'lar
   if (mapLoaded) {
     weapons.updatePickups(dt, player.pos, (id) => {
-      // Yerden alınca envantere ekle (zaten var, sadece kuşan)
       weapons.equip(id);
       const inst = weapons.getCurrent();
       if (inst) {
@@ -429,7 +412,6 @@ function animate() {
     });
   }
 
-  // Otomatik ateş (fireHeld)
   if (hud.fireHeld && !hud.bagOpen && !hud.settingsOpen) {
     const t = performance.now() * 0.001;
     if (weapons.tryShoot(t)) {
@@ -443,7 +425,6 @@ function animate() {
     }
   }
 
-  // ADS held
   if (hud.adsHeld && !weapons.isADS) {
     hud.onADS(true);
   } else if (!hud.adsHeld && weapons.isADS) {
@@ -472,7 +453,6 @@ setTimeout(() => {
   hud.updateScore(player.score);
 }, 500);
 
-// periyodik envanter yenile
 setInterval(refreshBagItems, 2000);
 
 console.log('[main] FPS oyunu başlatıldı.');
