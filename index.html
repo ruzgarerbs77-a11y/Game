@@ -1,139 +1,138 @@
 <!DOCTYPE html>
 <html lang="tr">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FPS Weapon System</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
-    canvas { display: block; }
-
-    #crosshair {
-      position: fixed;
-      top: 50%; left: 50%;
-      width: 18px; height: 18px;
-      transform: translate(-50%, -50%);
-      pointer-events: none;
-      z-index: 10;
-    }
-    #crosshair::before,
-    #crosshair::after {
-      content: '';
-      position: absolute;
-      background: rgba(255,255,255,0.85);
-    }
-    #crosshair::before {
-      left: 50%; top: 0;
-      width: 2px; height: 100%;
-      transform: translateX(-50%);
-    }
-    #crosshair::after {
-      top: 50%; left: 0;
-      height: 2px; width: 100%;
-      transform: translateY(-50%);
-    }
-
-    #hud {
-      position: fixed;
-      right: 24px; bottom: 24px;
-      color: #fff;
-      font-family: 'Segoe UI', Arial, sans-serif;
-      text-align: right;
-      pointer-events: none;
-      z-index: 10;
-      text-shadow: 0 2px 6px rgba(0,0,0,0.8);
-    }
-    #hud .weapon-name {
-      font-size: 15px;
-      letter-spacing: 1px;
-      opacity: 0.85;
-      text-transform: uppercase;
-    }
-    #hud .ammo {
-      font-size: 34px;
-      font-weight: 700;
-      line-height: 1;
-    }
-    #hud .ammo .max {
-      font-size: 18px;
-      opacity: 0.6;
-      font-weight: 400;
-    }
-
-    #debug-panel {
-      position: fixed;
-      left: 16px; top: 16px;
-      padding: 8px 12px;
-      background: rgba(0,0,0,0.55);
-      color: #9f9;
-      font-family: monospace;
-      font-size: 12px;
-      border-radius: 6px;
-      white-space: pre;
-      pointer-events: none;
-      z-index: 10;
-    }
-    #debug-panel.hidden { display: none; }
-
-    #hint {
-      position: fixed;
-      left: 50%; bottom: 30px;
-      transform: translateX(-50%);
-      color: rgba(255,255,255,0.75);
-      font-family: 'Segoe UI', Arial, sans-serif;
-      font-size: 13px;
-      background: rgba(0,0,0,0.4);
-      padding: 6px 14px;
-      border-radius: 20px;
-      pointer-events: none;
-      z-index: 10;
-    }
-
-    #start-screen {
-      position: fixed;
-      inset: 0;
-      background: #0a0a0a;
-      color: #fff;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      font-family: 'Segoe UI', Arial, sans-serif;
-      z-index: 100;
-      cursor: pointer;
-      transition: opacity 0.4s;
-    }
-    #start-screen h1 { font-size: 32px; margin-bottom: 12px; letter-spacing: 2px; }
-    #start-screen p { opacity: 0.7; font-size: 14px; }
-    #start-screen.hidden { opacity: 0; pointer-events: none; }
-  </style>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="format-detection" content="telephone=no" />
+<title>FPS Arena</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{width:100%;height:100%;overflow:hidden;background:#000;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+  #app{position:fixed;inset:0;width:100vw;height:100dvh;overflow:hidden}
+  #game-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  .hidden{display:none!important}
+  #error-banner{position:fixed;top:calc(env(safe-area-inset-top,0px) + 8px);left:8px;right:8px;z-index:9999;background:rgba(200,30,30,.95);color:#fff;padding:10px 14px;border-radius:10px;font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 4px 18px rgba(0,0,0,.5)}
+  #error-banner #error-text{flex:1;word-break:break-word;line-height:1.35}
+  #error-banner button{background:rgba(255,255,255,.2);border:none;color:#fff;width:28px;height:28px;border-radius:8px;font-size:18px;line-height:1}
+  #debug-panel{position:fixed;top:calc(env(safe-area-inset-top,0px) + 60px);left:8px;z-index:8000;max-width:46vw;max-height:40vh;overflow:auto;background:rgba(0,0,0,.72);color:#7CFC00;font-family:ui-monospace,Menlo,monospace;font-size:10px;padding:8px;border-radius:8px;white-space:pre-wrap;line-height:1.35;pointer-events:none}
+  #hud{position:absolute;inset:0;pointer-events:none;z-index:100}
+  #hud-top-left{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);left:calc(env(safe-area-inset-left,0px) + 10px);display:flex;flex-direction:column;gap:6px}
+  .hud-chip{background:rgba(0,0,0,.5);color:#fff;padding:5px 10px;border-radius:8px;font-size:12px;font-weight:700;display:flex;gap:6px;align-items:center;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+  .hud-label{color:#ffcc00;font-size:10px;letter-spacing:.5px}
+  #hud-top-right{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);right:calc(env(safe-area-inset-right,0px) + 10px);text-align:right;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.8)}
+  #weapon-name{font-size:14px;font-weight:800;letter-spacing:.5px;background:rgba(0,0,0,.45);padding:4px 10px;border-radius:8px;display:inline-block}
+  #ammo{font-size:22px;font-weight:900;margin-top:4px;background:rgba(0,0,0,.45);padding:2px 10px;border-radius:8px;display:inline-block}
+  #ammo-cur{color:#fff}
+  #ammo-max{color:#aaa;font-size:16px}
+  #crosshair{position:absolute;left:50%;top:50%;width:40px;height:40px;transform:translate(-50%,-50%);pointer-events:none}
+  .ch-dot{position:absolute;left:50%;top:50%;width:4px;height:4px;background:rgba(255,255,255,.95);border-radius:50%;transform:translate(-50%,-50%);box-shadow:0 0 3px #000}
+  .ch-line{position:absolute;background:rgba(255,255,255,.85);box-shadow:0 0 2px #000}
+  .ch-top{left:50%;top:0;width:2px;height:10px;transform:translateX(-50%)}
+  .ch-bottom{left:50%;bottom:0;width:2px;height:10px;transform:translateX(-50%)}
+  .ch-left{top:50%;left:0;height:2px;width:10px;transform:translateY(-50%)}
+  .ch-right{top:50%;right:0;height:2px;width:10px;transform:translateY(-50%)}
+  #joystick-zone{position:absolute;left:calc(env(safe-area-inset-left,0px) + 20px);bottom:calc(env(safe-area-inset-bottom,0px) + 24px);width:140px;height:140px;pointer-events:auto;touch-action:none}
+  #joystick-base{position:absolute;inset:0;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.25);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+  #joystick-knob{position:absolute;left:50%;top:50%;width:56px;height:56px;margin-left:-28px;margin-top:-28px;border-radius:50%;background:rgba(255,255,255,.35);border:2px solid rgba(255,255,255,.6)}
+  #camera-zone{position:absolute;right:0;top:0;width:55%;height:100%;pointer-events:auto;touch-action:none}
+  #action-buttons{position:absolute;inset:0;pointer-events:none}
+  .act-btn{position:absolute;pointer-events:auto;touch-action:none;width:68px;height:68px;border-radius:50%;border:2px solid rgba(255,255,255,.45);background:rgba(255,255,255,.18);color:#fff;font-size:11px;font-weight:800;letter-spacing:.5px;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.1;opacity:.85;z-index:200}
+  .act-btn:active{background:rgba(255,255,255,.4)}
+  #btn-fire{right:20px;bottom:calc(env(safe-area-inset-bottom,0px) + 110px);width:84px;height:84px;font-size:13px}
+  #btn-ads{right:118px;bottom:calc(env(safe-area-inset-bottom,0px) + 170px)}
+  #btn-reload{right:20px;bottom:calc(env(safe-area-inset-bottom,0px) + 24px)}
+  #btn-jump{right:118px;bottom:calc(env(safe-area-inset-bottom,0px) + 70px)}
+  #btn-bag{left:calc(env(safe-area-inset-left,0px) + 20px);top:calc(env(safe-area-inset-top,0px) + 78px)}
+  #btn-settings{left:calc(env(safe-area-inset-left,0px) + 20px);top:calc(env(safe-area-inset-top,0px) + 156px)}
+  #bag-panel,#settings-panel{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(90vw,380px);max-height:80dvh;background:rgba(18,18,26,.94);border:1px solid rgba(255,255,255,.15);border-radius:16px;color:#fff;pointer-events:auto;z-index:500;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 18px 60px rgba(0,0,0,.8)}
+  .bag-header,.settings-header{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;font-weight:800;font-size:15px;letter-spacing:1px;background:rgba(255,255,255,.06);border-bottom:1px solid rgba(255,255,255,.1)}
+  .bag-header button,.settings-header button{background:rgba(255,255,255,.15);border:none;color:#fff;padding:6px 12px;border-radius:8px;font-size:12px;font-weight:700}
+  #bag-items{padding:12px;display:flex;flex-direction:column;gap:8px;overflow-y:auto;flex:1}
+  .bag-item{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:10px;font-size:14px}
+  .bag-item.equipped{border-color:#ffcc00;background:rgba(255,204,0,.12)}
+  .bag-item button{background:#ffcc00;border:none;color:#000;padding:6px 14px;border-radius:8px;font-size:12px;font-weight:800}
+  .bag-footer{padding:12px;border-top:1px solid rgba(255,255,255,.1)}
+  .bag-footer button{width:100%;background:rgba(200,40,40,.85);border:none;color:#fff;padding:12px;border-radius:10px;font-size:13px;font-weight:800}
+  .settings-body{padding:14px;display:flex;flex-direction:column;gap:14px;overflow-y:auto}
+  .setting-row{display:flex;flex-direction:column;gap:6px;font-size:13px}
+  .setting-row label{color:#ccc;font-weight:600}
+  .setting-row input[type="range"]{width:100%;accent-color:#ffcc00;height:28px}
+  .setting-row button{background:rgba(255,255,255,.15);border:none;color:#fff;padding:10px;border-radius:8px;font-size:13px;font-weight:700}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
 </head>
 <body>
-  <div id="crosshair"></div>
-
-  <div id="hud">
-    <div class="weapon-name" id="weapon-name">—</div>
-    <div class="ammo"><span id="ammo-current">0</span><span class="max"> / <span id="ammo-max">0</span></span></div>
+<div id="app">
+  <canvas id="game-canvas"></canvas>
+  <div id="error-banner" class="hidden">
+    <span id="error-text">Hata</span>
+    <button id="error-close">×</button>
   </div>
-
   <div id="debug-panel" class="hidden"></div>
-  <div id="hint">Sol tık: Ateş · R: Şarjör · Sağ tık: Nişan · 1/2: Silah · WASD: Hareket</div>
-
-  <div id="start-screen">
-    <h1>FPS WEAPON SYSTEM</h1>
-    <p>Başlamak için tıkla</p>
+  <div id="hud">
+    <div id="hud-top-left">
+      <div class="hud-chip"><span class="hud-label">HP</span><span id="hp-val">100</span></div>
+      <div class="hud-chip"><span class="hud-label">SKOR</span><span id="score-val">0</span></div>
+    </div>
+    <div id="hud-top-right">
+      <div id="weapon-name">Glock</div>
+      <div id="ammo"><span id="ammo-cur">12</span>/<span id="ammo-max">12</span></div>
+    </div>
+    <div id="crosshair">
+      <div class="ch-dot"></div>
+      <div class="ch-line ch-top"></div>
+      <div class="ch-line ch-bottom"></div>
+      <div class="ch-line ch-left"></div>
+      <div class="ch-line ch-right"></div>
+    </div>
+    <div id="joystick-zone">
+      <div id="joystick-base"><div id="joystick-knob"></div></div>
+    </div>
+    <div id="camera-zone"></div>
+    <div id="action-buttons">
+      <button class="act-btn" id="btn-fire" data-btn="fire">ATEŞ</button>
+      <button class="act-btn" id="btn-ads" data-btn="ads">ADS</button>
+      <button class="act-btn" id="btn-reload" data-btn="reload">ŞARJÖR</button>
+      <button class="act-btn" id="btn-jump" data-btn="jump">ZIPLA</button>
+      <button class="act-btn" id="btn-bag" data-btn="bag">ÇANTA</button>
+      <button class="act-btn" id="btn-settings" data-btn="settings">AYAR</button>
+    </div>
+    <div id="bag-panel" class="hidden">
+      <div class="bag-header"><span>ÇANTA</span><button id="bag-close">KAPAT</button></div>
+      <div id="bag-items"></div>
+      <div class="bag-footer"><button id="bag-drop">YERE BIRAK</button></div>
+    </div>
+    <div id="settings-panel" class="hidden">
+      <div class="settings-header"><span>AYARLAR</span><button id="settings-close">KAPAT</button></div>
+      <div class="settings-body">
+        <div class="setting-row"><label>Buton Şeffaflığı</label><input type="range" id="set-opacity" min="0.2" max="1" step="0.05" value="0.85" /></div>
+        <div class="setting-row"><label>Hassasiyet</label><input type="range" id="set-sens" min="0.2" max="3" step="0.05" value="1" /></div>
+        <div class="setting-row"><label>Ses Seviyesi</label><input type="range" id="set-volume" min="0" max="1" step="0.05" value="0.8" /></div>
+        <div class="setting-row"><label>Butonları Sıfırla</label><button id="set-reset-buttons">SIFIRLA</button></div>
+        <div class="setting-row"><label>Debug Paneli</label><button id="set-toggle-debug">AÇ/KAPAT</button></div>
+      </div>
+    </div>
   </div>
-
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
-      }
+</div>
+<script type="module">
+  import('./main.js').catch((err) => {
+    const banner = document.getElementById('error-banner');
+    const text = document.getElementById('error-text');
+    if (banner && text) {
+      banner.classList.remove('hidden');
+      text.textContent = 'main.js yüklenemedi: ' + (err && err.message ? err.message : String(err));
     }
-  </script>
-
-  <script type="module" src="./main.js"></script>
+    console.error('main.js yüklenemedi:', err);
+  });
+</script>
 </body>
 </html>
