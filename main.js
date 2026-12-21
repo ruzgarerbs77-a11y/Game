@@ -374,13 +374,15 @@ function updatePlayer(dt) {
   }
 
   // Silah sallanması: basePos'u weapons.js'ten al (her silah için ayrı pozisyon)
-  const bp = weapons.basePos;
-  if (isMoving && player.onGround) {
-    const bob = Math.sin(walkCycle) * 0.012;
-    const bob2 = Math.cos(walkCycle * 2) * 0.008;
-    weapons.rigRoot.position.set(bp.x + bob2, bp.y + Math.abs(bob), bp.z);
-  } else {
-    weapons.rigRoot.position.lerp(bp, 0.12);
+  const bp = weapons && weapons.basePos;
+  if (weapons && weapons.rigRoot && bp) {
+    if (isMoving && player.onGround) {
+      const bob = Math.sin(walkCycle) * 0.012;
+      const bob2 = Math.cos(walkCycle * 2) * 0.008;
+      weapons.rigRoot.position.set(bp.x + bob2, bp.y + Math.abs(bob), bp.z);
+    } else {
+      weapons.rigRoot.position.lerp(bp, 0.12);
+    }
   }
 }
 
