@@ -1,4 +1,4 @@
-// weapons.js — FPS silah sistemi (tek seferde karşıya -Z, şarjör/ateş/ADS/AKM tam)
+// weapons.js — FPS silah sistemi (derece bazlı tek eksen kilidi, şarjör/ateş/ADS/AKM tam)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -27,7 +27,7 @@ export const ANIM_ALIASES = {
 export const SLOT_NAMES = ['idle', 'shoot', 'reload', 'grip', 'walk', 'run', 'jump'];
 export const EXTRA_PARTS = { akm: [], glock: [] };
 
-const YAW_STEPS = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
+const DEG_STEPS = [0, 90, 180, 270];
 
 export const WEAPON_CONFIG = {
   glock: {
@@ -46,8 +46,8 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.015,
     sound: 'glock',
     position: [0.22, -0.20, -0.48],
-    // Model sağa bakıyorsa -PI/2; sende 0'da bana bakmıştı, PI'de yana gittiyse PI/2 dene
-    lockedYaw: -Math.PI / 2,
+    // 0'da sana bakmıştı; 180'de sağa gittiyse 90 veya 270 dene
+    yawDeg: 90,
     scale: 1.0,
     zPush: 0.0
   },
@@ -67,13 +67,17 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.024,
     sound: 'akm',
     position: [0.25, -0.22, -0.54],
-    lockedYaw: -Math.PI / 2,
+    yawDeg: 90,
     scale: 1.0,
     zPush: 0.0
   }
 };
 
 const TARGET_LENGTH = 0.54;
+
+function degToRad(deg) {
+  return (deg * Math.PI) / 180;
+}
 
 function buildProceduralWeapon(id) {
   const group = new THREE.Group();
@@ -156,26 +160,22 @@ export class WeaponSystem {
     }
   }
 
-  setYaw(yaw, id = this.currentId) {
+  setYawDeg(deg, id = this.currentId) {
     if (!id || !this.weapons[id]) return;
-    WEAPON_CONFIG[id].lockedYaw = yaw;
+    const norm = ((deg % 360) + 360) % 360;
+    WEAPON_CONFIG[id].yawDeg = norm;
     const inst = this.weapons[id];
-    inst.orientGroup.rotation.set(0, yaw, 0);
-    this.debugLog.push(`[${id}] yaw=${yaw.toFixed(2)}`);
+    inst.orientGroup.rotation.set(0, degToRad(norm), 0);
+    this.debugLog.push(`[${id}] yawDeg=${norm}`);
+    return norm;
   }
 
   cycleYaw(id = this.currentId) {
     if (!id || !this.weapons[id]) return 0;
-    const cur = WEAPON_CONFIG[id].lockedYaw ?? 0;
-    let idx = 0;
-    let best = Infinity;
-    YAW_STEPS.forEach((step, i) => {
-      const d = Math.abs(Math.atan2(Math.sin(step - cur), Math.cos(step - cur)));
-      if (d < best) { best = d; idx = i; }
-    });
-    const next = YAW_STEPS[(idx + 1) % YAW_STEPS.length];
-    this.setYaw(next, id);
-    return next;
+    const cur = ((WEAPON_CONFIG[id].yawDeg ?? 0) % 360 + 360) % 360;
+    const idx = DEG_STEPS.indexOf(cur);
+    const next = DEG_STEPS[(idx + 1) % DEG_STEPS.length];
+    return this.setYawDeg(next, id);
   }
 
   async loadAll() {
@@ -227,7 +227,7 @@ export class WeaponSystem {
     this.weapons[id] = inst;
 
     const loaded = await this._tryLoadGLTF([cfg.modelFile, ...(cfg.fallbackFiles || [])]);
-    const yaw = cfg.lockedYaw ?? 0;
+    const yaw = degToRad(cfg.yawDeg ?? 0);
     inst.orientGroup.rotation.set(0, yaw, 0);
 
     if (loaded) {
@@ -260,7 +260,7 @@ export class WeaponSystem {
       inst.model = model;
       inst.mixer = new THREE.AnimationMixer(model);
       this._mapAnimations(inst, gltf.animations, id);
-      this.debugLog.push(`[${id}] ${file} | yaw=${yaw.toFixed(2)}`);
+      this.debugLog.push(`[${id}] ${file} | yawDeg=${cfg.yawDeg ?? 0}`);
     } else {
       const model = buildProceduralWeapon(id);
       inst.pivot.add(model);
@@ -316,7 +316,7 @@ export class WeaponSystem {
     this.basePos.set(p[0], p[1], p[2]);
     this.rigRoot.position.copy(this.basePos);
     this.rigRoot.rotation.set(0, 0, 0);
-    inst.orientGroup.rotation.set(0, cfg.lockedYaw ?? 0, 0);
+    inst.orientGroup.rotation.set(0, degToRad(cfg.yawDeg ?? 0), 0);
     inst.pivot.rotation.set(0, 0, 0);
 
     this.isReloading = false;
