@@ -1,4 +1,4 @@
-// weapons.js — FPS silah sistemi (glock_rig.glb + AKM, şarjör/ateş/ADS animasyonlu, tam sürüm)
+// weapons.js — FPS silah sistemi (namlu karşıya -Z, şarjör/ateş/ADS/AKM tam)
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -48,10 +48,9 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.015,
     sound: 'glock',
 
-    // Sağ-alt FPS tutuşu (iki kollu modelde yana kaymayı önlemek için dengeli)
-    position: [0.20, -0.24, -0.46],
-    // Model yan bakıyorsa 0, Math.PI / 2, -Math.PI / 2 veya Math.PI deneyebilirsin
-    rotation: [0, Math.PI / 2, 0],
+    position: [0.18, -0.22, -0.46],
+    // İki kollu rig'de namluyu -Z (karşıya) almak için -PI/2
+    rotation: [0, -Math.PI / 2, 0],
     scale: 1.0,
     zPush: 0.0
   },
@@ -71,8 +70,8 @@ export const WEAPON_CONFIG = {
     recoilYaw: 0.022,
     sound: 'akm',
 
-    position: [0.22, -0.25, -0.52],
-    rotation: [0, Math.PI / 2, 0],
+    position: [0.20, -0.24, -0.52],
+    rotation: [0, -Math.PI / 2, 0],
     scale: 1.0,
     zPush: 0.0
   }
@@ -182,8 +181,8 @@ export class WeaponSystem {
       this.camera.add(this.rigRoot);
     }
 
-    this.basePos = new THREE.Vector3(0.20, -0.24, -0.46);
-    this.baseRot = new THREE.Euler(0, Math.PI / 2, 0);
+    this.basePos = new THREE.Vector3(0.18, -0.22, -0.46);
+    this.baseRot = new THREE.Euler(0, -Math.PI / 2, 0);
 
     this.recoilOffset = 0;
     this.recoilPitch = 0;
@@ -220,9 +219,7 @@ export class WeaponSystem {
       try {
         const gltf = await this.loader.loadAsync(encodeURI(file));
         return { gltf, file };
-      } catch (e) {
-        // sıradaki adaya geç
-      }
+      } catch (e) {}
     }
     return null;
   }
@@ -292,7 +289,6 @@ export class WeaponSystem {
       scale = Math.max(0.0005, Math.min(scale, 500)) * (cfg.scale || 1.0);
 
       model.scale.setScalar(scale);
-      // Merkez kayıklığını hafifçe dengele (kabza/kol sahneden kopmasın)
       model.position.set(
         -center.x * scale * 0.35,
         -center.y * scale * 0.25,
@@ -301,7 +297,7 @@ export class WeaponSystem {
       model.rotation.set(0, 0, 0);
 
       inst.pivot.add(model);
-      const rot = cfg.rotation || [0, Math.PI / 2, 0];
+      const rot = cfg.rotation || [0, -Math.PI / 2, 0];
       inst.pivot.rotation.set(rot[0], rot[1], rot[2]);
       inst.pivot.position.set(0, 0, cfg.zPush || 0);
       inst.root.add(inst.pivot);
@@ -316,7 +312,7 @@ export class WeaponSystem {
     } else {
       const model = buildProceduralWeapon(id);
       inst.pivot.add(model);
-      const rot = cfg.rotation || [0, 0, 0];
+      const rot = cfg.rotation || [0, -Math.PI / 2, 0];
       inst.pivot.rotation.set(rot[0], rot[1], rot[2]);
       inst.pivot.position.set(0, 0, cfg.zPush || 0);
       inst.root.add(inst.pivot);
@@ -392,8 +388,8 @@ export class WeaponSystem {
     inst.root.visible = true;
 
     const cfg = inst.cfg;
-    const p = cfg.position || [0.20, -0.24, -0.46];
-    const r = cfg.rotation || [0, Math.PI / 2, 0];
+    const p = cfg.position || [0.18, -0.22, -0.46];
+    const r = cfg.rotation || [0, -Math.PI / 2, 0];
     this.basePos.set(p[0], p[1], p[2]);
     this.baseRot.set(r[0], r[1], r[2]);
 
@@ -571,11 +567,12 @@ export class WeaponSystem {
       const p = this.reloadProgress;
       const dropCurve = p < 0.5 ? p * 2 : (1 - p) * 2;
 
-      // GLB'de reload klibi yoksa prosedürel eğilme + şarjör düşürme devreye girer
       if (!hasReloadClip) {
         inst.pivot.rotation.x = this.baseRot.x - 0.42 * Math.sin(p * Math.PI);
         inst.pivot.rotation.z = this.baseRot.z + 0.34 * Math.sin(p * Math.PI);
       }
+      inst.pivot.rotation.y = THREE.MathUtils.lerp(inst.pivot.rotation.y, this.baseRot.y, Math.min(1, dt * 18));
+
       if (magPivot) {
         magPivot.position.y = -0.01 - dropCurve * 0.16;
         magPivot.rotation.x = dropCurve * 0.35;
